@@ -133,7 +133,12 @@ function handlePost_(e) {
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
+      if (action === 'ingest' && body.batch) {
+        var onlyYm = body.month === 'current' ? Utilities.formatDate(new Date(), TZ, 'yyyy-MM') : '';
+        return json_(ingestBatch_(text, String(body.source || '').toLowerCase(), onlyYm));
+      }
       if (action === 'ingest') return json_(ingest_(text, String(body.source || '').toLowerCase()));
+      if (action === 'renameCategory') return json_(renameCategory_(body.from, body.to));
       if (action === 'add') return json_(addManual_(body));
       if (action === 'update') return json_(updateTx_(body));
       if (action === 'delete') return json_(deleteTx_(body));
@@ -253,7 +258,7 @@ function listCategories_(ss) {
     var c = String(r[1] || '').trim();
     if (c && !seen[c]) { seen[c] = true; out.push(c); }
   });
-  ['ไม่ระบุ', 'โอนระหว่างบัญชี', 'เงินเดือน', 'รายรับอื่นๆ'].forEach(function (c) {
+  ['อื่นๆ', 'โอนระหว่างบัญชี', 'เงินเดือน', 'รายรับอื่นๆ'].forEach(function (c) {
     if (!seen[c]) { seen[c] = true; out.push(c); }
   });
   return out;
@@ -279,7 +284,7 @@ function addManual_(b) {
   var key = 'manual|' + Utilities.getUuid();
   openSs_().getSheetByName(SHEETS.TX).appendRow([
     new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])),
-    String(b.time || ''), type, amount, String(b.counterparty || ''), String(b.category || 'ไม่ระบุ'),
+    String(b.time || ''), type, amount, String(b.counterparty || ''), String(b.category || 'อื่นๆ'),
     String(b.account || 'เงินสด'), '', key, new Date(), ''
   ]);
   return { ok: true, status: 'saved', key: key };
@@ -318,6 +323,40 @@ function deleteTx_(b) {
   return { ok: true, status: 'deleted' };
 }
 
+var BATCH_SEP = '###SLIP###';
+
+/** หลายสลิปในคำขอเดียว (Shortcut รวมข้อความ OCR คั่นด้วย ###SLIP###) */
+function ingestBatch_(text, source, onlyYm) {
+  var parts = String(text).split(BATCH_SEP).map(function (t) { return t.trim(); }).filter(Boolean);
+  var tally = { saved: 0, duplicate: 0, unparsed: 0, ignored: 0, old: 0 };
+  parts.forEach(function (t) {
+    var r = ingest_(t, source, false, onlyYm);
+    if (tally[r.status] !== undefined) tally[r.status]++;
+  });
+  var msg = tally.saved > 0 ? 'บันทึกใหม่ ' + tally.saved + ' รายการ' : 'ไม่มีสลิปใหม่';
+  if (tally.duplicate) msg += ' · มีอยู่แล้ว ' + tally.duplicate;
+  if (tally.unparsed) msg += ' · อ่านไม่ออก ' + tally.unparsed;
+  if (tally.old) msg += ' · ข้ามสลิปเดือนก่อน ' + tally.old;
+  msg += ' (ตรวจ ' + parts.length + ' รูป)';
+  return { ok: true, status: 'batch', total: parts.length, saved: tally.saved, duplicate: tally.duplicate,
+    unparsed: tally.unparsed, ignored: tally.ignored, old: tally.old, message: msg };
+}
+
+/** เปลี่ยนชื่อหมวดของทุกรายการ เช่น ไม่ระบุ → อื่นๆ */
+function renameCategory_(from, to) {
+  from = String(from || ''); to = String(to || '');
+  if (!from || !to) return { ok: false, error: 'missing from/to' };
+  var sh = openSs_().getSheetByName(SHEETS.TX);
+  var last = sh.getLastRow();
+  if (last < 2) return { ok: true, changed: 0 };
+  var rng = sh.getRange(2, 6, last - 1, 1);
+  var vals = rng.getValues();
+  var n = 0;
+  vals.forEach(function (r) { if (String(r[0]) === from) { r[0] = to; n++; } });
+  if (n) rng.setValues(vals);
+  return { ok: true, changed: n };
+}
+
 /** อ่านแท็บ Unparsed ใหม่ด้วยตัวอ่านล่าสุด — ที่อ่านได้ย้ายไป Transactions */
 function reprocessUnparsed_() {
   var sh = openSs_().getSheetByName(SHEETS.UNPARSED);
@@ -337,7 +376,7 @@ function reprocessUnparsed_() {
   return result;
 }
 
-function ingest_(text, source, skipUnparsed) {
+function ingest_(text, source, skipUnparsed, onlyYm) {
   var props = PropertiesService.getScriptProperties();
   var ss = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
   var rules = readRules_(ss);
@@ -354,6 +393,8 @@ function ingest_(text, source, skipUnparsed) {
     if (!skipUnparsed) ss.getSheetByName(SHEETS.UNPARSED).appendRow([new Date(), source, r.missing.join(','), text]);
     return { ok: false, status: 'unparsed', missing: r.missing };
   }
+
+  if (onlyYm && r.date.slice(0, 7) !== onlyYm) return { ok: true, status: 'old', date: r.date };
 
   var key = r.ref ? r.account + '|' + r.ref : [r.account, r.date, r.time, r.amount].join('|');
   var tx = ss.getSheetByName(SHEETS.TX);

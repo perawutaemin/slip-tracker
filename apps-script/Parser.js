@@ -186,7 +186,7 @@ function categorize_(counterparty, text, rules) {
   for (var j = 0; j < BUILTIN_CATEGORIES.length; j++) {
     if (BUILTIN_CATEGORIES[j][0].test(counterparty || '')) return BUILTIN_CATEGORIES[j][1];
   }
-  return 'ไม่ระบุ';
+  return 'อื่นๆ';
 }
 
 /**

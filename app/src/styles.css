@@ -350,3 +350,9 @@ label input {
 .sc-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; color: inherit; text-decoration: none; }
 .sc-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--wash); font-size: 20px; flex: none; }
 .sc-item .tx-sub { white-space: normal; }
+
+/* swipe to delete */
+.swipe { position: relative; overflow: hidden; touch-action: pan-y; }
+.swipe + .swipe .tx { border-top: 1px solid var(--border); }
+.swipe-del { position: absolute; top: 0; right: 0; bottom: 0; width: 88px; background: var(--critical); color: #fff; font-weight: 700; }
+.swipe-body { position: relative; background: var(--surface); }

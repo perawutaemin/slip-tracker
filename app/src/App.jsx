@@ -147,7 +147,8 @@ function Main({ cfg, onLogout }) {
       {data && tab === 'tx' && (
         <TransactionsTab model={model} ym={ym} setYm={setYm} wallet={wallet} setWallet={setWallet}
           loading={loading} reload={reload} updatedAt={updatedAt} goBudget={() => setTab('budget')}
-          onOpen={(tx) => setSheet({ kind: 'tx', tx })} />
+          onOpen={(tx) => setSheet({ kind: 'tx', tx })}
+          onDelete={(tx) => save('delete', { key: tx.key }).catch((ex) => setErr(ex.message))} />
       )}
       {data && tab === 'report' && <ReportTab model={model} ym={ym} setYm={setYm} wallet={wallet} />}
       {data && tab === 'budget' && (
@@ -254,7 +255,44 @@ function WalletPicker({ model, wallet, setWallet }) {
   );
 }
 
-function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen }) {
+// ปัดซ้ายเพื่อเผยปุ่ม "ลบ"
+function SwipeRow({ children, onDelete }) {
+  const [dx, setDx] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const start = useRef(null);
+  const OPEN = -88;
+  const down = (e) => { start.current = { x: e.clientX, y: e.clientY, base: dx, moved: false }; };
+  const move = (e) => {
+    const s0 = start.current;
+    if (!s0) return;
+    const ddx = e.clientX - s0.x;
+    if (!s0.moved && Math.abs(ddx) < 8) return;
+    if (!s0.moved && Math.abs(e.clientY - s0.y) > Math.abs(ddx)) { start.current = null; return; }
+    if (!s0.moved) { try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
+    s0.moved = true;
+    setDx(Math.max(-120, Math.min(0, s0.base + ddx)));
+  };
+  const up = () => {
+    const s0 = start.current;
+    start.current = null;
+    if (s0?.moved) setDx((v) => (v < OPEN / 2 ? OPEN : 0));
+  };
+  const clickCapture = (e) => {
+    if (dx !== 0) { e.stopPropagation(); e.preventDefault(); setDx(0); }
+  };
+  return (
+    <li className="swipe">
+      <button className="swipe-del" onClick={async () => { setBusy(true); try { await onDelete(); } finally { setBusy(false); setDx(0); } }}
+        tabIndex={dx ? 0 : -1} aria-label="ลบรายการ">{busy ? '…' : 'ลบ'}</button>
+      <div className="swipe-body" style={{ transform: `translateX(${dx}px)`, transition: start.current ? 'none' : 'transform .2s' }}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={clickCapture}>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen, onDelete }) {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const all = monthOf(model, ym, wallet);
@@ -354,11 +392,11 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
             </div>
             <ul>
               {g.items.map((t) => (
-                <li key={t.key}>
+                <SwipeRow key={t.key} onDelete={() => onDelete(t)}>
                   <button className="tx" onClick={() => onOpen(t)}>
                     <CatIcon name={t.type === 'โอนระหว่างบัญชี' ? 'โอนระหว่างบัญชี' : t.category} />
                     <span className="tx-main">
-                      <span className="tx-name">{t.counterparty || t.category || 'ไม่ระบุ'}</span>
+                      <span className="tx-name">{t.counterparty || t.category || 'อื่นๆ'}</span>
                       <span className="tx-sub">
                         {!wallet && <WalletLogo name={t.account} size={14} />}
                         {[t.counterparty ? t.category : null, wallet ? null : t.account, t.time].filter(Boolean).join(' · ')}
@@ -368,12 +406,13 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
                       {t.type === 'รายรับ' ? '+' : '−'}{baht(t.amount)}
                     </span>
                   </button>
-                </li>
+                </SwipeRow>
               ))}
             </ul>
           </section>
         );
       })}
+      {groups.length > 0 && <p className="muted tiny center">ปัดรายการไปทางซ้ายเพื่อลบ</p>}
     </>
   );
 }
@@ -391,13 +430,13 @@ function ReportTab({ model, ym, setYm, wallet }) {
   expense.forEach((t) => { daily[Number(t.date.slice(8, 10)) - 1] += t.amount; });
   const byCat = (arr) => {
     const m = {};
-    arr.forEach((t) => { const c = t.category || 'ไม่ระบุ'; m[c] = (m[c] || 0) + t.amount; });
+    arr.forEach((t) => { const c = t.category || 'อื่นๆ'; m[c] = (m[c] || 0) + t.amount; });
     return Object.entries(m).map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
   };
   const cur = ymOf(todayISO());
   const isCur = ym === cur;
   const elapsed = isCur ? Number(todayISO().slice(8, 10)) : days;
-  const filtered = catFilter ? expense.filter((t) => (t.category || 'ไม่ระบุ') === catFilter) : [];
+  const filtered = catFilter ? expense.filter((t) => (t.category || 'อื่นๆ') === catFilter) : [];
 
   return (
     <>
@@ -469,7 +508,7 @@ function BudgetTab({ model, onEdit }) {
   const ym = ymOf(todayISO());
   const expense = monthOf(model, ym, null).filter((t) => t.type === 'รายจ่าย');
   const spentBy = {};
-  expense.forEach((t) => { const c = t.category || 'ไม่ระบุ'; spentBy[c] = (spentBy[c] || 0) + t.amount; });
+  expense.forEach((t) => { const c = t.category || 'อื่นๆ'; spentBy[c] = (spentBy[c] || 0) + t.amount; });
   const totalSpent = sum(expense);
   const daysLeft = daysInYm(ym) - Number(todayISO().slice(8, 10)) + 1;
   const entries = Object.entries(model.budgets).filter(([k]) => k !== 'ทั้งหมด');
@@ -565,8 +604,8 @@ function WalletsTab({ model, cfg, onLogout, onEdit, onPick }) {
 
 // ================= ติดตั้ง iOS Shortcuts =================
 const SHORTCUTS = [
-  { name: 'ดึงสลิป', desc: 'แตะจากหน้าจอโฮม → อ่าน 20 รูปล่าสุดแล้วบันทึกให้เอง', star: true },
-  { name: 'นำเข้าสลิปเก่า', desc: 'เลือกสลิปย้อนหลังทีละหลายใบ (ทำครั้งแรกครั้งเดียว)' },
+  { name: 'ดึงสลิป', desc: 'แตะจากหน้าจอโฮม → ตรวจ 60 รูปล่าสุด บันทึกเฉพาะสลิปเดือนนี้', star: true },
+  { name: 'นำเข้าสลิปเก่า', desc: 'เลือกสลิปย้อนหลัง (เดือนไหนก็ได้) ทีละหลายใบ' },
   { name: 'บันทึกสลิปล่าสุด', desc: 'ใช้กับ Automation “เมื่อปิดแอปธนาคาร” ให้ทำงานเอง' },
   { name: 'ส่งสลิป', desc: 'ส่งสลิปผ่านปุ่มแชร์ในแอปรูปภาพ' }
 ];
@@ -616,7 +655,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
   const isNew = !tx;
   const [f, setF] = useState(() => tx
     ? { ...tx, amount: String(tx.amount) }
-    : { date: todayISO(), time: nowHM(), type: 'รายจ่าย', amount: '', counterparty: '', category: 'ไม่ระบุ', account: defaultWallet || 'เงินสด' });
+    : { date: todayISO(), time: nowHM(), type: 'รายจ่าย', amount: '', counterparty: '', category: 'อื่นๆ', account: defaultWallet || 'เงินสด' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
@@ -638,7 +677,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
   };
 
   const incomeCats = ['เงินเดือน', 'รายรับอื่นๆ'];
-  const pool = model.categories.filter((c) => (f.type === 'รายรับ' ? incomeCats.includes(c) || c === 'ไม่ระบุ' : !incomeCats.includes(c)));
+  const pool = model.categories.filter((c) => (f.type === 'รายรับ' ? incomeCats.includes(c) || c === 'อื่นๆ' : !incomeCats.includes(c)));
   // หมวดที่ใช้บ่อยขึ้นก่อน
   const freq = {};
   model.tx.forEach((t) => { freq[t.category] = (freq[t.category] || 0) + 1; });
@@ -766,6 +805,13 @@ function WalletSheet({ init, onClose, onSave }) {
       </label>
       <p className="muted small">ดูยอดจากแอปธนาคารแล้วใส่ตรงนี้ ระบบจะปรับยอดยกมาให้ตรงกับยอดจริง</p>
       {err && <p className="error">{err}</p>}
+      {!init.isNew && (
+        <button type="button" className="btn ghost danger-text" disabled={busy}
+          onClick={async () => { setBusy(true); try { await onSave('setWallet', { name: init.name, opening: null }); } catch (ex) { setErr(ex.message); setBusy(false); } }}>
+          ลบบัญชีนี้
+        </button>
+      )}
+      {!init.isNew && init.net !== 0 && <p className="muted tiny">ถ้ายังมีรายการที่ใช้บัญชีนี้ บัญชีจะยังแสดงอยู่ (ยอดยกมาจะถูกล้างเป็น 0)</p>}
     </Sheet>
   );
 }
