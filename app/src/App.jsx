@@ -119,6 +119,7 @@ function applyLocal(data, action, p) {
   else if (action === 'delete') d.transactions = d.transactions.filter((t) => t.key !== p.key);
   else if (action === 'setBudget') { if (p.amount === null) delete d.budgets[p.category]; else d.budgets[p.category] = Number(p.amount); }
   else if (action === 'setOwners') d.owners = p.names;
+  else if (action === 'setAlias') { d.aliases = { ...(d.aliases || {}) }; if (p.alias) d.aliases[p.account] = p.alias; else delete d.aliases[p.account]; }
   else if (action === 'setWallet') { if (p.opening === null) delete d.wallets[p.name]; else d.wallets[p.name] = Number(p.opening); }
   return d;
 }
@@ -253,9 +254,13 @@ function Main({ cfg, onLogout }) {
   const ptrRef = usePullToRefresh(reload, !sheet);
 
   // บันทึกแบบไม่ต้องรอ: เปลี่ยนหน้าจอก่อน แล้วส่งไป Sheet เบื้องหลัง
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const save = async (action, payload) => {
-    const before = data;
-    setData(applyLocal(data, action, payload));
+    const before = dataRef.current;
+    const next = applyLocal(before, action, payload);
+    dataRef.current = next; // กันการบันทึกต่อเนื่อง (เช่น เปลี่ยนชื่อ + ปรับยอด) ทับกัน
+    setData(next);
     setSheet(null);
     setToast(action === 'delete' ? 'ลบรายการแล้ว' : action === 'add' ? 'บันทึกรายการแล้ว' : 'บันทึกแล้ว');
     pending.current++;
@@ -335,7 +340,12 @@ function TabBtn({ id, cur, set, Icon, label }) {
   );
 }
 
+// ชื่อที่แสดงของบัญชี (ตั้งได้ในแท็บบัญชี) — ข้อมูลจริงยังเป็น "กรุงไทย 3915"
+let ALIASES = {};
+const label = (acct) => ALIASES[acct] || acct;
+
 function buildModel(data) {
+  ALIASES = data?.aliases || {};
   const tx = data?.transactions || [];
   const openings = data?.wallets || {};
   const names = new Set(Object.keys(openings));
@@ -392,7 +402,7 @@ function WalletPicker({ model, wallet, setWallet }) {
       </button>
       {model.walletNames.map((w) => (
         <button key={w} className={'wchip' + (wallet === w ? ' on' : '')} onClick={() => setWallet(w)}>
-          <WalletLogo name={w} size={22} /> {w}
+          <WalletLogo name={w} size={22} /> {label(w)}
         </button>
       ))}
     </div>
@@ -442,7 +452,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
   const all = monthOf(model, ym, wallet);
   const needle = q.trim().toLowerCase();
   const list = needle
-    ? all.filter((t) => [t.counterparty, t.category, t.account, String(t.amount)].join(' ').toLowerCase().includes(needle))
+    ? all.filter((t) => [t.counterparty, t.category, t.account, label(t.account), String(t.amount)].join(' ').toLowerCase().includes(needle))
     : all;
   const inflow = sum(all.filter((t) => t.type === 'รายรับ'));
   const outflow = sum(all.filter((t) => t.type === 'รายจ่าย'));
@@ -464,7 +474,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
       <header className="home-head">
         <div className="home-top">
           <span className="muted small">
-            {wallet ? <><WalletLogo name={wallet} size={16} /> {wallet}</> : 'ยอดเงินทุกบัญชี'}
+            {wallet ? <><WalletLogo name={wallet} size={16} /> {label(wallet)}</> : 'ยอดเงินทุกบัญชี'}
           </span>
           <span className="home-actions">
             <button className="pill-btn" onClick={pickSlips}><Camera size={15} /> เพิ่มจากสลิป</button>
@@ -545,7 +555,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
                       <span className="tx-name">{t.counterparty || t.category || 'อื่นๆ'}</span>
                       <span className="tx-sub">
                         {!wallet && <WalletLogo name={t.account} size={14} />}
-                        {[t.counterparty ? t.category : null, wallet ? null : t.account, t.time].filter(Boolean).join(' · ')}
+                        {[t.counterparty ? t.category : null, wallet ? null : label(t.account), t.time].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     <span className={'tx-amt ' + (t.type === 'รายรับ' ? 'pos' : t.type === 'รายจ่าย' ? 'neg' : 'muted')}>
@@ -591,7 +601,7 @@ function ReportTab({ model, ym, setYm, wallet }) {
         <h1>{ymLabel(ym)}</h1>
         <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} disabled={isCur} aria-label="เดือนถัดไป"><ChevronRight size={22} /></button>
       </header>
-      {wallet && <p className="muted small center">เฉพาะบัญชี {wallet}</p>}
+      {wallet && <p className="muted small center">เฉพาะบัญชี {label(wallet)}</p>}
 
       <section className="card">
         <div className="muted small">รายรับสุทธิ</div>
@@ -725,12 +735,12 @@ function WalletsTab({ model, cfg, onLogout, onEdit, onPick, onSaveOwners }) {
               <button className="tx" onClick={() => onPick(w.name)}>
                 <WalletLogo name={w.name} size={40} />
                 <span className="tx-main">
-                  <span className="tx-name">{w.name}</span>
-                  <span className="tx-sub">แตะเพื่อดูรายการ</span>
+                  <span className="tx-name">{label(w.name)}</span>
+                  <span className="tx-sub">{label(w.name) !== w.name ? w.name : 'แตะเพื่อดูรายการ'}</span>
                 </span>
                 <b className={'tx-amt' + (w.balance < 0 ? ' neg' : '')}>{baht(w.balance)}</b>
               </button>
-              <button className="icon-btn" onClick={() => onEdit({ name: w.name, balance: w.balance, net: w.net, isNew: false })} aria-label={`ปรับยอด ${w.name}`}><Pencil size={17} /></button>
+              <button className="icon-btn" onClick={() => onEdit({ name: w.name, balance: w.balance, net: w.net, isNew: false })} aria-label={`แก้ไข ${label(w.name)}`}><Pencil size={17} /></button>
             </li>
           ))}
         </ul>
@@ -908,7 +918,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
       <div className="chips">
         {wallets.map((w) => (
           <button type="button" key={w} className={'chip wallet' + (f.account === w ? ' on' : '')} onClick={() => setF({ ...f, account: w })}>
-            <WalletLogo name={w} size={20} /> {w}
+            <WalletLogo name={w} size={20} /> {label(w)}
           </button>
         ))}
       </div>
@@ -969,6 +979,7 @@ function BudgetSheet({ init, model, onClose, onSave }) {
 
 function WalletSheet({ init, onClose, onSave }) {
   const [name, setName] = useState(init.name);
+  const [alias, setAlias] = useState(init.isNew ? '' : label(init.name) === init.name ? '' : label(init.name));
   const [balance, setBalance] = useState(init.isNew ? '' : String(init.balance));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -979,11 +990,20 @@ function WalletSheet({ init, onClose, onSave }) {
     if (balance === '' || !isFinite(b)) return setErr('ใส่ยอดเงินปัจจุบัน');
     setBusy(true);
     // ยอดยกมา = ยอดจริงตอนนี้ − ผลรวมรายการที่บันทึกไว้
-    try { await onSave('setWallet', { name: name.trim(), opening: b - (init.net || 0) }); } catch (ex) { setErr(ex.message); setBusy(false); }
+    try {
+      const acct = name.trim();
+      if (!init.isNew && alias.trim() !== (ALIASES[acct] || '')) await onSave('setAlias', { account: acct, alias: alias.trim() });
+      await onSave('setWallet', { name: acct, opening: b - (init.net || 0) });
+    } catch (ex) { setErr(ex.message); setBusy(false); }
   };
   return (
-    <Sheet onClose={onClose} title={init.isNew ? 'เพิ่มบัญชี' : `ปรับยอด ${init.name}`} busy={busy} onSubmit={submit}>
+    <Sheet onClose={onClose} title={init.isNew ? 'เพิ่มบัญชี' : `แก้ไข ${label(init.name)}`} busy={busy} onSubmit={submit}>
       {init.isNew && <label>ชื่อบัญชี<input value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น ออมทรัพย์ กสิกร" autoFocus /></label>}
+      {!init.isNew && (
+        <label>ชื่อที่แสดง
+          <input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder={init.name} />
+        </label>
+      )}
       <div className="field-label">ยอดเงินจริงตอนนี้</div>
       <label className="amount-field">
         <span>฿</span>

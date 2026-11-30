@@ -142,6 +142,16 @@ function handlePost_(e) {
       if (action === 'renameCategory') return json_(renameCategory_(body.from, body.to));
       if (action === 'reclassifyOwners') return json_(reclassifyOwners_());
       if (action === 'reassignAccounts') return json_(reassignAccounts_());
+      if (action === 'setAlias') {
+        var props2 = PropertiesService.getScriptProperties();
+        var al = JSON.parse(props2.getProperty('ACCOUNT_ALIASES') || '{}');
+        var acct = String(body.account || '').trim();
+        if (!acct) return json_({ ok: false, error: 'missing account' });
+        var alias = String(body.alias || '').trim();
+        if (alias && alias !== acct) al[acct] = alias; else delete al[acct];
+        props2.setProperty('ACCOUNT_ALIASES', JSON.stringify(al));
+        return json_({ ok: true, aliases: al });
+      }
       if (action === 'setOwners') {
         var names = String(body.names || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).join(',');
         PropertiesService.getScriptProperties().setProperty('OWNER_NAMES', names);
@@ -192,7 +202,8 @@ function doGet(e) {
     categories: listCategories_(ss),
     budgets: readKeyValues_(ss, SHEETS.BUDGETS, BUDGET_HEADERS),
     wallets: readKeyValues_(ss, SHEETS.WALLETS, WALLET_HEADERS),
-    owners: String(PropertiesService.getScriptProperties().getProperty('OWNER_NAMES') || '')
+    owners: String(PropertiesService.getScriptProperties().getProperty('OWNER_NAMES') || ''),
+    aliases: JSON.parse(PropertiesService.getScriptProperties().getProperty('ACCOUNT_ALIASES') || '{}')
   });
   if (payload.length < 95000) cache.put(LIST_CACHE_KEY, payload, 21600); // แคช 6 ชม. (ล้างทุกครั้งที่มีการแก้)
   return ContentService.createTextOutput(payload).setMimeType(ContentService.MimeType.JSON);
