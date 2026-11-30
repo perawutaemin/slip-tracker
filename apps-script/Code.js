@@ -38,6 +38,9 @@ function setup() {
 
   var tx = ensureSheet_(ss, SHEETS.TX, TX_HEADERS);
   tx.getRange('A:A').setNumberFormat('yyyy-mm-dd');
+  // เก็บเวลา / เลขอ้างอิง / key เป็นข้อความ (กัน Sheets แปลงเป็นเวลาหรือตัวเลขจนเลขอ้างอิงยาวๆ เพี้ยน)
+  tx.getRange('B:B').setNumberFormat('@');
+  tx.getRange('H:I').setNumberFormat('@');
   tx.getRange('D:D').setNumberFormat('#,##0.00');
   tx.hideColumns(KEY_COL);
 
@@ -83,14 +86,22 @@ function doPost(e) {
     if (!body.token || body.token !== props.getProperty('API_TOKEN')) {
       return json_({ ok: false, error: 'unauthorized' });
     }
-    var text = body.text || '';
-    if (!text.trim() && body.image) text = ocrImage_(body.image);
-    if (!text.trim()) return json_({ ok: false, error: 'empty text' });
+    var action = body.action || 'ingest';
+    var text = '';
+    if (action === 'ingest') {
+      text = body.text || '';
+      if (!text.trim() && body.image) text = ocrImage_(body.image);
+      if (!text.trim()) return json_({ ok: false, error: 'empty text' });
+    }
 
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
-      return json_(ingest_(text, String(body.source || '').toLowerCase()));
+      if (action === 'ingest') return json_(ingest_(text, String(body.source || '').toLowerCase()));
+      if (action === 'add') return json_(addManual_(body));
+      if (action === 'update') return json_(updateTx_(body));
+      if (action === 'delete') return json_(deleteTx_(body));
+      return json_({ ok: false, error: 'unknown action' });
     } finally {
       lock.releaseLock();
     }
@@ -99,8 +110,113 @@ function doPost(e) {
   }
 }
 
-function doGet() {
-  return json_({ ok: true, service: 'slip-tracker' });
+/** GET ?token=...&action=list → รายการทั้งหมด + รายชื่อหมวด (ให้แอป React ใช้) */
+function doGet(e) {
+  var p = (e && e.parameter) || {};
+  if (p.action !== 'list') return json_({ ok: true, service: 'slip-tracker' });
+  if (!p.token || p.token !== PropertiesService.getScriptProperties().getProperty('API_TOKEN')) {
+    return json_({ ok: false, error: 'unauthorized' });
+  }
+  var ss = openSs_();
+  return json_({ ok: true, transactions: listTx_(ss), categories: listCategories_(ss) });
+}
+
+// ---------- API สำหรับแอป ----------
+var TZ = 'Asia/Bangkok';
+
+function openSs_() {
+  return SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID'));
+}
+
+function fmtCell_(v, pattern) {
+  return v instanceof Date ? Utilities.formatDate(v, TZ, pattern) : String(v || '');
+}
+
+function listTx_(ss) {
+  var sh = ss.getSheetByName(SHEETS.TX);
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, 10).getValues()
+    .filter(function (r) { return r[0] && r[KEY_COL - 1]; })
+    .map(function (r) {
+      return {
+        date: fmtCell_(r[0], 'yyyy-MM-dd'),
+        time: fmtCell_(r[1], 'HH:mm'),
+        type: r[2],
+        amount: Number(r[3]) || 0,
+        counterparty: String(r[4] || ''),
+        category: String(r[5] || ''),
+        account: String(r[6] || ''),
+        ref: String(r[7] || ''),
+        key: String(r[KEY_COL - 1])
+      };
+    });
+}
+
+function listCategories_(ss) {
+  var seen = {};
+  var out = [];
+  readRules_(ss).forEach(function (r) {
+    var c = String(r[1] || '').trim();
+    if (c && !seen[c]) { seen[c] = true; out.push(c); }
+  });
+  ['ไม่ระบุ', 'โอนระหว่างบัญชี', 'เงินเดือน', 'รายรับอื่นๆ'].forEach(function (c) {
+    if (!seen[c]) { seen[c] = true; out.push(c); }
+  });
+  return out;
+}
+
+function findRow_(sh, key) {
+  var last = sh.getLastRow();
+  if (last < 2 || !key) return -1;
+  var keys = sh.getRange(2, KEY_COL, last - 1, 1).getValues();
+  for (var i = 0; i < keys.length; i++) if (String(keys[i][0]) === String(key)) return i + 2;
+  return -1;
+}
+
+var TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
+
+/** บันทึกเอง เช่น จ่ายเงินสด: {date:'2026-11-30', time, type, amount, counterparty, category, account} */
+function addManual_(b) {
+  var amount = Number(b.amount);
+  if (!(amount > 0)) return { ok: false, error: 'invalid amount' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) return { ok: false, error: 'invalid date' };
+  var type = TYPES.indexOf(b.type) >= 0 ? b.type : 'รายจ่าย';
+  var p = b.date.split('-');
+  var key = 'manual|' + Utilities.getUuid();
+  openSs_().getSheetByName(SHEETS.TX).appendRow([
+    new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])),
+    String(b.time || ''), type, amount, String(b.counterparty || ''), String(b.category || 'ไม่ระบุ'),
+    String(b.account || 'เงินสด'), '', key, new Date(), ''
+  ]);
+  return { ok: true, status: 'saved', key: key };
+}
+
+/** แก้ไข: {key, category?, type?, counterparty?, amount?} */
+function updateTx_(b) {
+  var sh = openSs_().getSheetByName(SHEETS.TX);
+  var row = findRow_(sh, b.key);
+  if (row < 0) return { ok: false, error: 'not found' };
+  if (b.type !== undefined) {
+    if (TYPES.indexOf(b.type) < 0) return { ok: false, error: 'invalid type' };
+    sh.getRange(row, 3).setValue(b.type);
+  }
+  if (b.amount !== undefined) {
+    var a = Number(b.amount);
+    if (!(a > 0)) return { ok: false, error: 'invalid amount' };
+    sh.getRange(row, 4).setValue(a);
+  }
+  if (b.counterparty !== undefined) sh.getRange(row, 5).setValue(String(b.counterparty));
+  if (b.category !== undefined) sh.getRange(row, 6).setValue(String(b.category));
+  return { ok: true, status: 'updated' };
+}
+
+function deleteTx_(b) {
+  var sh = openSs_().getSheetByName(SHEETS.TX);
+  var row = findRow_(sh, b.key);
+  if (row < 0) return { ok: false, error: 'not found' };
+  sh.deleteRow(row);
+  return { ok: true, status: 'deleted' };
 }
 
 function ingest_(text, source) {
