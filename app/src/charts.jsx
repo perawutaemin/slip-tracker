@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { baht, bahtShort, TH_MONTHS_SHORT } from './format.js';
+import { catMeta, walletMeta } from './categories.js';
+
+export function CatIcon({ name, size = 40, wallet = false }) {
+  const m = wallet ? walletMeta(name) : catMeta(name);
+  return (
+    <span
+      className="cat-icon"
+      aria-hidden="true"
+      style={{ width: size, height: size, fontSize: size * 0.5, background: `color-mix(in srgb, ${m.color} 18%, transparent)` }}
+    >
+      {m.icon}
+    </span>
+  );
+}
 
 function useWidth() {
   const ref = useRef(null);
@@ -113,7 +127,7 @@ export function CategoryBars({ rows, total, active, onPick }) {
             aria-pressed={active === r.category}
           >
             <span className="catbar-head">
-              <span className="catbar-name">{r.category}</span>
+              <span className="catbar-name"><CatIcon name={r.category} size={24} /> {r.category}</span>
               <span className="catbar-val">
                 {baht(r.amount)} <span className="muted">· {Math.round((r.amount / total) * 100)}%</span>
               </span>

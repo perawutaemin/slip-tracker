@@ -101,6 +101,8 @@ function doPost(e) {
       if (action === 'add') return json_(addManual_(body));
       if (action === 'update') return json_(updateTx_(body));
       if (action === 'delete') return json_(deleteTx_(body));
+      if (action === 'setBudget') return json_(setKeyValue_(SHEETS.BUDGETS, BUDGET_HEADERS, body.category, body.amount));
+      if (action === 'setWallet') return json_(setKeyValue_(SHEETS.WALLETS, WALLET_HEADERS, body.name, body.opening));
       return json_({ ok: false, error: 'unknown action' });
     } finally {
       lock.releaseLock();
@@ -118,7 +120,50 @@ function doGet(e) {
     return json_({ ok: false, error: 'unauthorized' });
   }
   var ss = openSs_();
-  return json_({ ok: true, transactions: listTx_(ss), categories: listCategories_(ss) });
+  return json_({
+    ok: true,
+    transactions: listTx_(ss),
+    categories: listCategories_(ss),
+    budgets: readKeyValues_(ss, SHEETS.BUDGETS, BUDGET_HEADERS),
+    wallets: readKeyValues_(ss, SHEETS.WALLETS, WALLET_HEADERS)
+  });
+}
+
+// ---------- งบประมาณ / กระเป๋าเงิน (ชีตแบบ key → ตัวเลข) ----------
+SHEETS.BUDGETS = 'Budgets';
+SHEETS.WALLETS = 'Wallets';
+var BUDGET_HEADERS = ['หมวดหมู่ (หรือ "ทั้งหมด")', 'งบต่อเดือน'];
+var WALLET_HEADERS = ['ชื่อบัญชี', 'ยอดยกมา'];
+
+function readKeyValues_(ss, name, headers) {
+  var sh = ensureSheet_(ss, name, headers);
+  var out = {};
+  if (sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (r) {
+    if (String(r[0]).trim()) out[String(r[0]).trim()] = Number(r[1]) || 0;
+  });
+  return out;
+}
+
+/** ตั้งค่า key → number; value ว่าง/null = ลบ */
+function setKeyValue_(name, headers, key, value) {
+  key = String(key || '').trim();
+  if (!key) return { ok: false, error: 'missing name' };
+  var remove = value === null || value === undefined || value === '';
+  var num = Number(value);
+  if (!remove && !isFinite(num)) return { ok: false, error: 'invalid number' };
+  var sh = ensureSheet_(openSs_(), name, headers);
+  var last = sh.getLastRow();
+  var keys = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues() : [];
+  for (var i = 0; i < keys.length; i++) {
+    if (String(keys[i][0]).trim() === key) {
+      if (remove) sh.deleteRow(i + 2);
+      else sh.getRange(i + 2, 2).setValue(num);
+      return { ok: true };
+    }
+  }
+  if (!remove) sh.appendRow([key, num]);
+  return { ok: true };
 }
 
 // ---------- API สำหรับแอป ----------
@@ -208,6 +253,12 @@ function updateTx_(b) {
   }
   if (b.counterparty !== undefined) sh.getRange(row, 5).setValue(String(b.counterparty));
   if (b.category !== undefined) sh.getRange(row, 6).setValue(String(b.category));
+  if (b.account !== undefined) sh.getRange(row, 7).setValue(String(b.account));
+  if (b.date !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date))) return { ok: false, error: 'invalid date' };
+    var p = b.date.split('-');
+    sh.getRange(row, 1).setValue(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+  }
   return { ok: true, status: 'updated' };
 }
 

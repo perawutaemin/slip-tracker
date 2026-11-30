@@ -1,22 +1,25 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll, loadConfig, mutate, saveConfig } from './api.js';
-import { CategoryBars, DailyChart } from './charts.jsx';
-import { baht, dayLabel, daysInYm, nowHM, shiftYm, todayISO, ymLabel, ymOf } from './format.js';
+import { CatIcon, CategoryBars, DailyChart } from './charts.jsx';
+import {
+  baht, daysInYm, nowHM, shiftYm, todayISO, ymLabel, ymOf, TH_MONTHS, TH_MONTHS_SHORT
+} from './format.js';
 
 const TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
+const TH_DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+const sum = (a) => a.reduce((s, t) => s + t.amount, 0);
+const signed = (t) => (t.type === 'รายรับ' ? t.amount : -t.amount);
 
 export default function App() {
   const [cfg, setCfg] = useState(loadConfig);
-  if (!cfg) {
-    return <Setup onDone={(c) => { saveConfig(c.demo ? null : c); setCfg(c); }} />;
-  }
+  if (!cfg) return <Setup onDone={(c) => { saveConfig(c.demo ? null : c); setCfg(c); }} />;
   return <Main cfg={cfg} onLogout={() => { saveConfig(null); setCfg(null); }} />;
 }
 
-// ---------------- ตั้งค่าครั้งแรก ----------------
-function Setup({ onDone, initial }) {
-  const [url, setUrl] = useState(initial?.url || '');
-  const [token, setToken] = useState(initial?.token || '');
+// ================= ตั้งค่าครั้งแรก =================
+function Setup({ onDone }) {
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -41,15 +44,14 @@ function Setup({ onDone, initial }) {
 
   return (
     <div className="setup">
+      <div className="setup-logo">฿</div>
       <h1>เงินไปไหน</h1>
-      <p className="muted">เชื่อมกับ Google Sheet ของคุณ (ค่าจาก <code>setup()</code> ใน Apps Script)</p>
+      <p className="muted">บันทึกรายรับรายจ่ายอัตโนมัติจากสลิป เชื่อมกับ Google Sheet ของคุณ</p>
       <form onSubmit={submit} className="form">
-        <label>
-          Web App URL
+        <label>Web App URL
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" inputMode="url" autoCapitalize="off" autoCorrect="off" />
         </label>
-        <label>
-          API Token
+        <label>API Token
           <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="xxxxxxxx-xxxx-…" autoCapitalize="off" autoCorrect="off" />
         </label>
         {err && <p className="error">{err}</p>}
@@ -60,15 +62,15 @@ function Setup({ onDone, initial }) {
   );
 }
 
-// ---------------- หน้าหลัก ----------------
+// ================= โครงหลัก + แท็บด้านล่าง =================
 function Main({ cfg, onLogout }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState('tx');
   const [ym, setYm] = useState(ymOf(todayISO()));
-  const [catFilter, setCatFilter] = useState(null);
-  const [editing, setEditing] = useState(null); // tx | 'new'
-  const [menu, setMenu] = useState(false);
+  const [wallet, setWallet] = useState(null); // null = ทุกบัญชี
+  const [sheet, setSheet] = useState(null); // {kind:'tx', tx} | {kind:'budget', ...} | {kind:'wallet', ...}
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -89,160 +91,401 @@ function Main({ cfg, onLogout }) {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [reload]);
-  useEffect(() => setCatFilter(null), [ym]);
 
-  const view = useMemo(() => {
-    const all = data?.transactions || [];
-    const inMonth = all.filter((t) => ymOf(t.date) === ym);
-    const expense = inMonth.filter((t) => t.type === 'รายจ่าย');
-    const income = inMonth.filter((t) => t.type === 'รายรับ');
-    const sum = (a) => a.reduce((s, t) => s + t.amount, 0);
-    const days = daysInYm(ym);
-    const daily = Array(days).fill(0);
-    expense.forEach((t) => { daily[Number(t.date.slice(8, 10)) - 1] += t.amount; });
-    const byCat = {};
-    expense.forEach((t) => { byCat[t.category || 'ไม่ระบุ'] = (byCat[t.category || 'ไม่ระบุ'] || 0) + t.amount; });
-    const cats = Object.entries(byCat).map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
-    const list = (catFilter ? inMonth.filter((t) => t.type === 'รายจ่าย' && (t.category || 'ไม่ระบุ') === catFilter) : inMonth)
-      .slice()
-      .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-    const groups = [];
-    list.forEach((t) => {
-      const g = groups[groups.length - 1];
-      if (g && g.date === t.date) g.items.push(t);
-      else groups.push({ date: t.date, items: [t] });
-    });
-    const today = todayISO();
-    return {
-      expense: sum(expense),
-      income: sum(income),
-      today: sum(expense.filter((t) => t.date === today)),
-      daily,
-      cats,
-      groups,
-      isCurrent: ym === ymOf(today),
-      todayDay: ym === ymOf(today) ? Number(today.slice(8, 10)) : null
-    };
-  }, [data, ym, catFilter]);
+  const model = useMemo(() => buildModel(data), [data]);
 
   const save = async (action, payload) => {
     await mutate(cfg, action, payload);
-    setEditing(null);
+    setSheet(null);
     await reload();
   };
 
   return (
     <div className="app">
-      <header className="topbar">
-        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="เดือนก่อน">‹</button>
-        <button className="month" onClick={() => setYm(ymOf(todayISO()))}>{ymLabel(ym)}</button>
-        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} aria-label="เดือนถัดไป" disabled={view.isCurrent}>›</button>
-        <span className="spacer" />
-        <button className={'icon-btn' + (loading ? ' spin' : '')} onClick={reload} aria-label="โหลดใหม่">↻</button>
-        <button className="icon-btn" onClick={() => setMenu((v) => !v)} aria-label="เมนู">⋯</button>
-        {menu && (
-          <div className="menu" onClick={() => setMenu(false)}>
-            {cfg.demo && <div className="menu-note">โหมดข้อมูลตัวอย่าง</div>}
-            <button onClick={onLogout}>{cfg.demo ? 'ออกจากโหมดตัวอย่าง' : 'ตั้งค่าการเชื่อมต่อใหม่'}</button>
-          </div>
-        )}
-      </header>
-
       {err && <div className="banner error">{err} <button onClick={reload}>ลองใหม่</button></div>}
       {!data && !err && <div className="loading">กำลังโหลด…</div>}
 
-      {data && (
-        <main>
-          <section className="hero card">
-            <div className="hero-label">รายจ่าย{view.isCurrent ? 'เดือนนี้' : ''}</div>
-            <div className="hero-num">{baht(view.expense)}</div>
-            <div className="stats">
-              {view.isCurrent && (
-                <div><span className="muted">วันนี้</span><b>{baht(view.today)}</b></div>
-              )}
-              <div><span className="muted">รายรับ</span><b>{baht(view.income)}</b></div>
-              <div>
-                <span className="muted">คงเหลือ</span>
-                <b className={view.income - view.expense < 0 ? 'neg' : 'pos'}>
-                  {view.income - view.expense < 0 ? '−' : '+'}{baht(Math.abs(view.income - view.expense))}
-                </b>
-              </div>
-            </div>
-          </section>
-
-          <section className="card">
-            <h2>รายจ่ายรายวัน</h2>
-            <DailyChart ym={ym} values={view.daily} todayDay={view.todayDay} />
-          </section>
-
-          <section className="card">
-            <h2>แยกตามหมวด</h2>
-            <CategoryBars rows={view.cats} total={view.expense} active={catFilter} onPick={setCatFilter} />
-          </section>
-
-          <section className="list">
-            <h2>
-              {catFilter ? <>รายการ: {catFilter} <button className="chip" onClick={() => setCatFilter(null)}>ล้าง ✕</button></> : 'รายการทั้งหมด'}
-            </h2>
-            {!view.groups.length && <p className="muted small pad">ยังไม่มีรายการในเดือนนี้</p>}
-            {view.groups.map((g) => (
-              <div key={g.date} className="group">
-                <div className="group-head">{dayLabel(g.date)}</div>
-                <ul className="card tight">
-                  {g.items.map((t) => (
-                    <li key={t.key}>
-                      <button className="tx" onClick={() => setEditing(t)}>
-                        <span className="tx-main">
-                          <span className="tx-name">{t.counterparty || t.category || '—'}</span>
-                          <span className="tx-sub">{t.category} · {t.account}{t.time ? ` · ${t.time}` : ''}</span>
-                        </span>
-                        <span className={'tx-amt ' + (t.type === 'รายรับ' ? 'pos' : t.type === 'รายจ่าย' ? '' : 'muted')}>
-                          {t.type === 'รายรับ' ? '+' : t.type === 'รายจ่าย' ? '−' : '⇄ '}{baht(t.amount)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </section>
-        </main>
+      {data && tab === 'tx' && (
+        <TransactionsTab model={model} ym={ym} setYm={setYm} wallet={wallet} setWallet={setWallet}
+          loading={loading} reload={reload} onOpen={(tx) => setSheet({ kind: 'tx', tx })} />
+      )}
+      {data && tab === 'report' && <ReportTab model={model} ym={ym} setYm={setYm} wallet={wallet} />}
+      {data && tab === 'budget' && (
+        <BudgetTab model={model} onEdit={(b) => setSheet({ kind: 'budget', ...b })} />
+      )}
+      {data && tab === 'wallets' && (
+        <WalletsTab model={model} cfg={cfg} onLogout={onLogout}
+          onEdit={(w) => setSheet({ kind: 'wallet', ...w })}
+          onPick={(w) => { setWallet(w); setTab('tx'); }} />
       )}
 
-      {data && <button className="fab" onClick={() => setEditing('new')} aria-label="เพิ่มรายการ">＋</button>}
+      <nav className="tabbar">
+        <TabBtn id="tx" cur={tab} set={setTab} icon="🧾" label="รายการ" />
+        <TabBtn id="report" cur={tab} set={setTab} icon="📊" label="รายงาน" />
+        <button className="tab-add" onClick={() => data && setSheet({ kind: 'tx', tx: null })} aria-label="เพิ่มรายการ">＋</button>
+        <TabBtn id="budget" cur={tab} set={setTab} icon="🎯" label="งบประมาณ" />
+        <TabBtn id="wallets" cur={tab} set={setTab} icon="👛" label="บัญชี" />
+      </nav>
 
-      {editing && (
-        <TxSheet
-          tx={editing === 'new' ? null : editing}
-          categories={data?.categories || []}
-          onClose={() => setEditing(null)}
-          onSave={save}
-        />
+      {sheet?.kind === 'tx' && (
+        <TxSheet tx={sheet.tx} model={model} defaultWallet={wallet} onClose={() => setSheet(null)} onSave={save} />
+      )}
+      {sheet?.kind === 'budget' && (
+        <BudgetSheet init={sheet} model={model} onClose={() => setSheet(null)} onSave={save} />
+      )}
+      {sheet?.kind === 'wallet' && (
+        <WalletSheet init={sheet} model={model} onClose={() => setSheet(null)} onSave={save} />
       )}
     </div>
   );
 }
 
-// ---------------- แผ่นแก้ไข / เพิ่มรายการ ----------------
-function TxSheet({ tx, categories, onClose, onSave }) {
+function TabBtn({ id, cur, set, icon, label }) {
+  return (
+    <button className={'tab' + (cur === id ? ' on' : '')} onClick={() => set(id)} aria-current={cur === id ? 'page' : undefined}>
+      <span className="tab-icon" aria-hidden="true">{icon}</span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function buildModel(data) {
+  const tx = data?.transactions || [];
+  const openings = data?.wallets || {};
+  const names = new Set(Object.keys(openings));
+  tx.forEach((t) => t.account && names.add(t.account));
+  const wallets = [...names].map((name) => {
+    const net = tx.filter((t) => t.account === name).reduce((s, t) => s + signed(t), 0);
+    const opening = openings[name] || 0;
+    return { name, opening, net, balance: opening + net };
+  }).sort((a, b) => b.balance - a.balance);
+  return {
+    tx,
+    wallets,
+    walletNames: wallets.map((w) => w.name),
+    total: wallets.reduce((s, w) => s + w.balance, 0),
+    categories: data?.categories || [],
+    budgets: data?.budgets || {}
+  };
+}
+
+function monthOf(model, ym, wallet) {
+  return model.tx.filter((t) => ymOf(t.date) === ym && (!wallet || t.account === wallet));
+}
+
+// ================= แท็บ: รายการ =================
+function MonthTabs({ ym, setYm }) {
+  const ref = useRef(null);
+  const cur = ymOf(todayISO());
+  const months = Array.from({ length: 12 }, (_, i) => shiftYm(cur, i - 11));
+  useEffect(() => {
+    const el = ref.current?.querySelector('.on');
+    el?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [ym]);
+  const label = (m) => {
+    if (m === cur) return 'เดือนนี้';
+    if (m === shiftYm(cur, -1)) return 'เดือนที่แล้ว';
+    const [y, mo] = m.split('-').map(Number);
+    return `${TH_MONTHS_SHORT[mo - 1]} ${String(y + 543).slice(2)}`;
+  };
+  return (
+    <div className="month-tabs" ref={ref}>
+      {months.map((m) => (
+        <button key={m} className={m === ym ? 'on' : ''} onClick={() => setYm(m)}>{label(m)}</button>
+      ))}
+    </div>
+  );
+}
+
+function WalletPicker({ model, wallet, setWallet }) {
+  return (
+    <div className="wallet-picker">
+      <button className={'wchip' + (!wallet ? ' on' : '')} onClick={() => setWallet(null)}>
+        <span aria-hidden="true">🌐</span> ทุกบัญชี
+      </button>
+      {model.walletNames.map((w) => (
+        <button key={w} className={'wchip' + (wallet === w ? ' on' : '')} onClick={() => setWallet(w)}>
+          <CatIcon name={w} wallet size={20} /> {w}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, onOpen }) {
+  const list = monthOf(model, ym, wallet);
+  const inflow = sum(list.filter((t) => t.type === 'รายรับ'));
+  const outflow = sum(list.filter((t) => t.type !== 'รายรับ'));
+  const balance = wallet ? model.wallets.find((w) => w.name === wallet)?.balance ?? 0 : model.total;
+
+  const groups = [];
+  list.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).forEach((t) => {
+    const g = groups[groups.length - 1];
+    if (g && g.date === t.date) g.items.push(t);
+    else groups.push({ date: t.date, items: [t] });
+  });
+
+  return (
+    <>
+      <header className="balance-head">
+        <div>
+          <div className="muted small">ยอดคงเหลือ{wallet ? ` · ${wallet}` : ''}</div>
+          <div className={'balance-num' + (balance < 0 ? ' neg' : '')}>{baht(balance)}</div>
+        </div>
+        <button className={'icon-btn' + (loading ? ' spin' : '')} onClick={reload} aria-label="โหลดใหม่">↻</button>
+      </header>
+      <WalletPicker model={model} wallet={wallet} setWallet={setWallet} />
+      <MonthTabs ym={ym} setYm={setYm} />
+
+      <section className="card flow">
+        <div className="flow-row"><span>เงินเข้า</span><b className="pos">+{baht(inflow)}</b></div>
+        <div className="flow-row"><span>เงินออก</span><b className="neg">−{baht(outflow)}</b></div>
+        <div className="flow-row total"><span /><b>{inflow - outflow < 0 ? '−' : '+'}{baht(Math.abs(inflow - outflow))}</b></div>
+      </section>
+
+      {!groups.length && (
+        <div className="empty">
+          <div className="empty-icon" aria-hidden="true">🧾</div>
+          <p>ยังไม่มีรายการใน{ymLabel(ym)}</p>
+          <p className="muted small">จ่ายเงินแล้วปิดแอปธนาคาร รายการจะเข้ามาเอง หรือกด ＋ เพื่อเพิ่มเอง</p>
+        </div>
+      )}
+
+      {groups.map((g) => {
+        const [y, m, d] = g.date.split('-').map(Number);
+        const dow = new Date(y, m - 1, d).getDay();
+        const dayNet = g.items.reduce((s, t) => s + signed(t), 0);
+        return (
+          <section key={g.date} className="card day">
+            <div className="day-head">
+              <span className="day-num">{d}</span>
+              <span className="day-meta">
+                <span>{g.date === todayISO() ? 'วันนี้' : `วัน${TH_DAYS[dow]}`}</span>
+                <span className="muted small">{TH_MONTHS[m - 1]} {y + 543}</span>
+              </span>
+              <b className="day-total">{dayNet < 0 ? '−' : '+'}{baht(Math.abs(dayNet))}</b>
+            </div>
+            <ul>
+              {g.items.map((t) => (
+                <li key={t.key}>
+                  <button className="tx" onClick={() => onOpen(t)}>
+                    <CatIcon name={t.type === 'โอนระหว่างบัญชี' ? 'โอนระหว่างบัญชี' : t.category} />
+                    <span className="tx-main">
+                      <span className="tx-name">{t.category || 'ไม่ระบุ'}</span>
+                      <span className="tx-sub">{[t.counterparty, wallet ? null : t.account, t.time].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    <span className={'tx-amt ' + (t.type === 'รายรับ' ? 'pos' : t.type === 'รายจ่าย' ? 'neg' : 'muted')}>
+                      {t.type === 'รายรับ' ? '+' : '−'}{baht(t.amount)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+// ================= แท็บ: รายงาน =================
+function ReportTab({ model, ym, setYm, wallet }) {
+  const [catFilter, setCatFilter] = useState(null);
+  const list = monthOf(model, ym, wallet);
+  const expense = list.filter((t) => t.type === 'รายจ่าย');
+  const income = list.filter((t) => t.type === 'รายรับ');
+  const exp = sum(expense);
+  const inc = sum(income);
+  const days = daysInYm(ym);
+  const daily = Array(days).fill(0);
+  expense.forEach((t) => { daily[Number(t.date.slice(8, 10)) - 1] += t.amount; });
+  const byCat = (arr) => {
+    const m = {};
+    arr.forEach((t) => { const c = t.category || 'ไม่ระบุ'; m[c] = (m[c] || 0) + t.amount; });
+    return Object.entries(m).map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
+  };
+  const cur = ymOf(todayISO());
+  const isCur = ym === cur;
+  const elapsed = isCur ? Number(todayISO().slice(8, 10)) : days;
+  const filtered = catFilter ? expense.filter((t) => (t.category || 'ไม่ระบุ') === catFilter) : [];
+
+  return (
+    <>
+      <header className="page-head">
+        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="เดือนก่อน">‹</button>
+        <h1>{ymLabel(ym)}</h1>
+        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} disabled={isCur} aria-label="เดือนถัดไป">›</button>
+      </header>
+      {wallet && <p className="muted small center">เฉพาะบัญชี {wallet}</p>}
+
+      <section className="card">
+        <div className="muted small">รายรับสุทธิ</div>
+        <div className={'hero-num' + (inc - exp < 0 ? ' neg' : ' pos')}>{inc - exp < 0 ? '−' : '+'}{baht(Math.abs(inc - exp))}</div>
+        <div className="compare">
+          <CompareBar label="รายรับ" value={inc} max={Math.max(inc, exp)} cls="pos" />
+          <CompareBar label="รายจ่าย" value={exp} max={Math.max(inc, exp)} cls="neg" />
+        </div>
+        <div className="stats">
+          <div><span className="muted">เฉลี่ยต่อวัน</span><b>{baht(Math.round(exp / Math.max(1, elapsed)))}</b></div>
+          <div><span className="muted">จำนวนรายการ</span><b>{list.length}</b></div>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>รายจ่ายรายวัน</h2>
+        <DailyChart ym={ym} values={daily} todayDay={isCur ? elapsed : null} />
+      </section>
+
+      <section className="card">
+        <h2>รายจ่ายตามหมวด</h2>
+        <CategoryBars rows={byCat(expense)} total={exp} active={catFilter} onPick={setCatFilter} />
+        {catFilter && (
+          <ul className="mini-list">
+            {filtered.sort((a, b) => b.amount - a.amount).slice(0, 8).map((t) => (
+              <li key={t.key}><span>{t.counterparty || '—'} <span className="muted small">{Number(t.date.slice(8))} {TH_MONTHS_SHORT[Number(t.date.slice(5, 7)) - 1]}</span></span><b>{baht(t.amount)}</b></li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {income.length > 0 && (
+        <section className="card">
+          <h2>รายรับตามหมวด</h2>
+          <CategoryBars rows={byCat(income)} total={inc} active={null} onPick={() => {}} />
+        </section>
+      )}
+    </>
+  );
+}
+
+function CompareBar({ label, value, max, cls }) {
+  return (
+    <div className="cmp">
+      <div className="cmp-head"><span>{label}</span><b className={cls}>{baht(value)}</b></div>
+      <span className="track"><span className={'fill ' + cls} style={{ width: `${max ? Math.max(1.5, (value / max) * 100) : 0}%` }} /></span>
+    </div>
+  );
+}
+
+// ================= แท็บ: งบประมาณ =================
+function budgetStatus(spent, budget) {
+  const pct = budget > 0 ? spent / budget : 0;
+  if (pct >= 1) return { cls: 'critical', label: 'เกินงบ', icon: '⛔' };
+  if (pct >= 0.8) return { cls: 'warning', label: 'ใกล้เต็ม', icon: '⚠️' };
+  return { cls: 'good', label: 'ปกติ', icon: '✓' };
+}
+
+function BudgetTab({ model, onEdit }) {
+  const ym = ymOf(todayISO());
+  const expense = monthOf(model, ym, null).filter((t) => t.type === 'รายจ่าย');
+  const spentBy = {};
+  expense.forEach((t) => { const c = t.category || 'ไม่ระบุ'; spentBy[c] = (spentBy[c] || 0) + t.amount; });
+  const totalSpent = sum(expense);
+  const daysLeft = daysInYm(ym) - Number(todayISO().slice(8, 10)) + 1;
+  const entries = Object.entries(model.budgets).filter(([k]) => k !== 'ทั้งหมด');
+  const total = model.budgets['ทั้งหมด'];
+
+  return (
+    <>
+      <header className="page-head"><h1>งบประมาณ · {ymLabel(ym)}</h1></header>
+
+      {total ? (
+        <BudgetCard name="ทั้งหมด" icon="🎯" budget={total} spent={totalSpent} daysLeft={daysLeft} big
+          onClick={() => onEdit({ category: 'ทั้งหมด', amount: total })} />
+      ) : (
+        <button className="card add-card" onClick={() => onEdit({ category: 'ทั้งหมด', amount: '' })}>
+          🎯 ตั้งงบรวมต่อเดือน
+        </button>
+      )}
+
+      {entries.map(([cat, b]) => (
+        <BudgetCard key={cat} name={cat} budget={b} spent={spentBy[cat] || 0} daysLeft={daysLeft}
+          onClick={() => onEdit({ category: cat, amount: b })} />
+      ))}
+
+      <button className="btn ghost wide" onClick={() => onEdit({ category: '', amount: '' })}>＋ เพิ่มงบรายหมวด</button>
+    </>
+  );
+}
+
+function BudgetCard({ name, icon, budget, spent, daysLeft, big, onClick }) {
+  const left = budget - spent;
+  const st = budgetStatus(spent, budget);
+  const pct = Math.min(100, (spent / budget) * 100);
+  return (
+    <button className={'card budget' + (big ? ' big' : '')} onClick={onClick}>
+      <div className="budget-head">
+        {icon ? <span className="cat-icon" style={{ width: 40, height: 40, fontSize: 20 }}>{icon}</span> : <CatIcon name={name} />}
+        <span className="tx-main">
+          <span className="tx-name">{name === 'ทั้งหมด' ? 'งบรวมทั้งเดือน' : name}</span>
+          <span className="tx-sub">งบ {baht(budget)}</span>
+        </span>
+        <span className="budget-left">
+          <b className={left < 0 ? 'neg' : ''}>{left < 0 ? `เกิน ${baht(-left)}` : `เหลือ ${baht(left)}`}</b>
+          <span className={'status ' + st.cls}><span aria-hidden="true">{st.icon}</span> {st.label}</span>
+        </span>
+      </div>
+      <span className="track thick"><span className={'fill ' + st.cls} style={{ width: `${Math.max(1.5, pct)}%` }} /></span>
+      <div className="budget-foot muted small">
+        <span>ใช้ไป {baht(spent)} ({Math.round((spent / budget) * 100)}%)</span>
+        {left > 0 && <span>ใช้ได้วันละ {baht(Math.floor(left / daysLeft))}</span>}
+      </div>
+    </button>
+  );
+}
+
+// ================= แท็บ: บัญชี =================
+function WalletsTab({ model, cfg, onLogout, onEdit, onPick }) {
+  return (
+    <>
+      <header className="page-head"><h1>บัญชีของฉัน</h1></header>
+      <section className="card">
+        <div className="muted small">ยอดรวมทุกบัญชี</div>
+        <div className={'hero-num' + (model.total < 0 ? ' neg' : '')}>{baht(model.total)}</div>
+      </section>
+      <section className="card tight">
+        <ul>
+          {model.wallets.map((w) => (
+            <li key={w.name} className="wallet-row">
+              <button className="tx" onClick={() => onPick(w.name)}>
+                <CatIcon name={w.name} wallet />
+                <span className="tx-main">
+                  <span className="tx-name">{w.name}</span>
+                  <span className="tx-sub">แตะเพื่อดูรายการ</span>
+                </span>
+                <b className={'tx-amt' + (w.balance < 0 ? ' neg' : '')}>{baht(w.balance)}</b>
+              </button>
+              <button className="icon-btn" onClick={() => onEdit({ name: w.name, balance: w.balance, net: w.net, isNew: false })} aria-label={`ปรับยอด ${w.name}`}>✎</button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <button className="btn ghost wide" onClick={() => onEdit({ name: '', balance: '', net: 0, isNew: true })}>＋ เพิ่มบัญชี / กระเป๋าเงิน</button>
+
+      <section className="card settings">
+        <h2>ตั้งค่า</h2>
+        <p className="muted small">{cfg.demo ? 'กำลังใช้ข้อมูลตัวอย่าง' : 'เชื่อมต่อกับ Google Sheet แล้ว'}</p>
+        <button className="btn ghost danger-text" onClick={onLogout}>{cfg.demo ? 'ออกจากโหมดตัวอย่าง' : 'ตั้งค่าการเชื่อมต่อใหม่'}</button>
+      </section>
+    </>
+  );
+}
+
+// ================= แผ่นเพิ่ม/แก้ไขรายการ =================
+function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
   const isNew = !tx;
   const [f, setF] = useState(() => tx
     ? { ...tx, amount: String(tx.amount) }
-    : { date: todayISO(), time: nowHM(), type: 'รายจ่าย', amount: '', counterparty: '', category: 'ไม่ระบุ', account: 'เงินสด' });
+    : { date: todayISO(), time: nowHM(), type: 'รายจ่าย', amount: '', counterparty: '', category: 'ไม่ระบุ', account: defaultWallet || 'เงินสด' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target ? e.target.value : e });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const run = async (action, payload) => {
     setBusy(true);
     setErr('');
-    try {
-      await onSave(action, payload);
-    } catch (ex) {
-      setErr(ex.message);
-      setBusy(false);
-    }
+    try { await onSave(action, payload); } catch (ex) { setErr(ex.message); setBusy(false); }
   };
 
   const submit = (e) => {
@@ -250,62 +493,140 @@ function TxSheet({ tx, categories, onClose, onSave }) {
     const amount = Number(f.amount);
     if (!(amount > 0)) return setErr('กรอกจำนวนเงิน');
     if (isNew) run('add', { ...f, amount });
-    else run('update', { key: tx.key, type: f.type, amount, counterparty: f.counterparty, category: f.category });
+    else run('update', { key: tx.key, type: f.type, amount, counterparty: f.counterparty, category: f.category, account: f.account, date: f.date });
   };
 
-  const cats = categories.includes(f.category) ? categories : [f.category, ...categories];
+  const incomeCats = ['เงินเดือน', 'รายรับอื่นๆ'];
+  const pool = model.categories.filter((c) => (f.type === 'รายรับ' ? incomeCats.includes(c) || c === 'ไม่ระบุ' : !incomeCats.includes(c)));
+  const cats = pool.includes(f.category) ? pool : [f.category, ...pool];
+  const wallets = model.walletNames.includes(f.account) ? model.walletNames : [f.account, ...model.walletNames];
+  if (!wallets.includes('เงินสด')) wallets.push('เงินสด');
 
   return (
+    <Sheet onClose={onClose} title={isNew ? 'เพิ่มรายการ' : 'แก้ไขรายการ'} busy={busy} onSubmit={submit}>
+      <div className="seg">
+        {TYPES.map((t) => (
+          <button type="button" key={t} className={f.type === t ? 'on' : ''} onClick={() => setF({ ...f, type: t, category: t === 'รายรับ' ? 'รายรับอื่นๆ' : t === 'โอนระหว่างบัญชี' ? 'โอนระหว่างบัญชี' : f.category })}>{t}</button>
+        ))}
+      </div>
+      <label className="amount-field">
+        <span>฿</span>
+        <input value={f.amount} onChange={set('amount')} inputMode="decimal" placeholder="0" autoFocus={isNew} />
+      </label>
+
+      <div className="field-label">หมวดหมู่</div>
+      <div className="cat-grid">
+        {cats.map((c) => (
+          <button type="button" key={c} className={'cat-pick' + (f.category === c ? ' on' : '')} onClick={() => setF({ ...f, category: c })}>
+            <CatIcon name={c} size={36} />
+            <span>{c}</span>
+          </button>
+        ))}
+      </div>
+
+      <label>บันทึก / ร้าน
+        <input value={f.counterparty} onChange={set('counterparty')} placeholder="เช่น ร้านข้าวมันไก่" />
+      </label>
+      <label>วันที่<input type="date" value={f.date} onChange={set('date')} /></label>
+
+      <div className="field-label">บัญชี</div>
+      <div className="chips">
+        {wallets.map((w) => (
+          <button type="button" key={w} className={'chip' + (f.account === w ? ' on' : '')} onClick={() => setF({ ...f, account: w })}>{w}</button>
+        ))}
+      </div>
+
+      {!isNew && tx.ref && <p className="muted small">เลขอ้างอิง {tx.ref}</p>}
+      {err && <p className="error">{err}</p>}
+      {!isNew && (confirmDel
+        ? <button type="button" className="btn danger" disabled={busy} onClick={() => run('delete', { key: tx.key })}>ยืนยันลบรายการนี้</button>
+        : <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDel(true)}>ลบรายการ</button>)}
+    </Sheet>
+  );
+}
+
+function BudgetSheet({ init, model, onClose, onSave }) {
+  const [category, setCategory] = useState(init.category);
+  const [amount, setAmount] = useState(String(init.amount ?? ''));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const existing = init.amount !== '' && init.amount !== undefined;
+  const cats = model.categories.filter((c) => !['เงินเดือน', 'รายรับอื่นๆ', 'โอนระหว่างบัญชี'].includes(c));
+
+  const run = async (amt) => {
+    setBusy(true);
+    try { await onSave('setBudget', { category, amount: amt }); } catch (ex) { setErr(ex.message); setBusy(false); }
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    if (!category) return setErr('เลือกหมวดหมู่');
+    if (!(Number(amount) > 0)) return setErr('กรอกงบต่อเดือน');
+    run(Number(amount));
+  };
+
+  return (
+    <Sheet onClose={onClose} title={existing ? 'แก้ไขงบ' : 'ตั้งงบประมาณ'} busy={busy} onSubmit={submit}>
+      <label className="amount-field">
+        <span>฿</span>
+        <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="งบต่อเดือน" autoFocus />
+      </label>
+      {init.category === 'ทั้งหมด' ? <p className="muted">งบรวมทุกหมวดต่อเดือน</p> : (
+        <>
+          <div className="field-label">หมวดหมู่</div>
+          <div className="cat-grid">
+            {cats.map((c) => (
+              <button type="button" key={c} className={'cat-pick' + (category === c ? ' on' : '')} onClick={() => setCategory(c)} disabled={existing && c !== init.category}>
+                <CatIcon name={c} size={36} /><span>{c}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {err && <p className="error">{err}</p>}
+      {existing && <button type="button" className="btn ghost danger-text" onClick={() => run(null)} disabled={busy}>ลบงบนี้</button>}
+    </Sheet>
+  );
+}
+
+function WalletSheet({ init, onClose, onSave }) {
+  const [name, setName] = useState(init.name);
+  const [balance, setBalance] = useState(init.isNew ? '' : String(init.balance));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    const b = Number(balance);
+    if (!name.trim()) return setErr('ใส่ชื่อบัญชี');
+    if (balance === '' || !isFinite(b)) return setErr('ใส่ยอดเงินปัจจุบัน');
+    setBusy(true);
+    // ยอดยกมา = ยอดจริงตอนนี้ − ผลรวมรายการที่บันทึกไว้
+    try { await onSave('setWallet', { name: name.trim(), opening: b - (init.net || 0) }); } catch (ex) { setErr(ex.message); setBusy(false); }
+  };
+  return (
+    <Sheet onClose={onClose} title={init.isNew ? 'เพิ่มบัญชี' : `ปรับยอด ${init.name}`} busy={busy} onSubmit={submit}>
+      {init.isNew && <label>ชื่อบัญชี<input value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น ออมทรัพย์ กสิกร" autoFocus /></label>}
+      <div className="field-label">ยอดเงินจริงตอนนี้</div>
+      <label className="amount-field">
+        <span>฿</span>
+        <input value={balance} onChange={(e) => setBalance(e.target.value)} inputMode="decimal" placeholder="0" autoFocus={!init.isNew} />
+      </label>
+      <p className="muted small">ดูยอดจากแอปธนาคารแล้วใส่ตรงนี้ ระบบจะปรับยอดยกมาให้ตรงกับยอดจริง</p>
+      {err && <p className="error">{err}</p>}
+    </Sheet>
+  );
+}
+
+function Sheet({ title, onClose, onSubmit, busy, children }) {
+  return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={onSubmit}>
+        <div className="sheet-grip" aria-hidden="true" />
         <div className="sheet-head">
           <button type="button" className="link" onClick={onClose}>ยกเลิก</button>
-          <b>{isNew ? 'เพิ่มรายการ' : 'แก้ไขรายการ'}</b>
+          <b>{title}</b>
           <button className="link strong" disabled={busy}>{busy ? '…' : 'บันทึก'}</button>
         </div>
-
-        <div className="seg">
-          {TYPES.map((t) => (
-            <button type="button" key={t} className={f.type === t ? 'on' : ''} onClick={() => setF({ ...f, type: t })}>{t}</button>
-          ))}
-        </div>
-
-        <label className="amount-field">
-          <span>฿</span>
-          <input value={f.amount} onChange={set('amount')} inputMode="decimal" placeholder="0" autoFocus={isNew} />
-        </label>
-
-        <label>
-          ร้าน / ผู้รับ
-          <input value={f.counterparty} onChange={set('counterparty')} placeholder="เช่น ร้านข้าวมันไก่" />
-        </label>
-
-        {isNew && (
-          <div className="row2">
-            <label>วันที่<input type="date" value={f.date} onChange={set('date')} /></label>
-            <label>บัญชี<input value={f.account} onChange={set('account')} /></label>
-          </div>
-        )}
-
-        <div className="field-label">หมวดหมู่</div>
-        <div className="chips">
-          {cats.map((c) => (
-            <button type="button" key={c} className={'chip' + (f.category === c ? ' on' : '')} onClick={() => setF({ ...f, category: c })}>{c}</button>
-          ))}
-        </div>
-
-        {!isNew && (
-          <p className="muted small">
-            {tx.date}{tx.time ? ` ${tx.time}` : ''} · {tx.account}{tx.ref ? ` · อ้างอิง ${tx.ref}` : ''}
-          </p>
-        )}
-        {err && <p className="error">{err}</p>}
-
-        {!isNew && (
-          confirmDel
-            ? <button type="button" className="btn danger" disabled={busy} onClick={() => run('delete', { key: tx.key })}>ยืนยันลบรายการนี้</button>
-            : <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDel(true)}>ลบรายการ</button>
-        )}
+        {children}
       </form>
     </div>
   );

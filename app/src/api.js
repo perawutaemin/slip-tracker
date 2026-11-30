@@ -59,6 +59,12 @@ function demoMutate(action, p) {
     if (t) Object.assign(t, p);
   } else if (action === 'delete') {
     demoState.transactions = tx.filter((x) => x.key !== p.key);
+  } else if (action === 'setBudget' || action === 'setWallet') {
+    const store = action === 'setBudget' ? demoState.budgets : demoState.wallets;
+    const k = action === 'setBudget' ? p.category : p.name;
+    const v = action === 'setBudget' ? p.amount : p.opening;
+    if (v === null || v === '' || v === undefined) delete store[k];
+    else store[k] = Number(v);
   }
   return { ok: true };
 }
