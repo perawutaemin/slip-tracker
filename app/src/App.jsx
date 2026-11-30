@@ -879,7 +879,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
       </div>
       <label className="amount-field">
         <span>฿</span>
-        <input value={f.amount} onChange={set('amount')} inputMode="decimal" placeholder="0" autoFocus={isNew} />
+        <input value={f.amount} onChange={set('amount')} inputMode="decimal" placeholder="0" />
       </label>
 
       <div className="field-label">หมวดหมู่</div>
@@ -957,7 +957,7 @@ function BudgetSheet({ init, model, onClose, onSave }) {
     <Sheet onClose={onClose} title={existing ? 'แก้ไขงบ' : 'ตั้งงบประมาณ'} busy={busy} onSubmit={submit}>
       <label className="amount-field">
         <span>฿</span>
-        <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="งบต่อเดือน" autoFocus />
+        <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="งบต่อเดือน" />
       </label>
       {init.category === 'ทั้งหมด' ? <p className="muted">งบรวมทุกหมวดต่อเดือน</p> : (
         <>
@@ -998,7 +998,7 @@ function WalletSheet({ init, onClose, onSave }) {
   };
   return (
     <Sheet onClose={onClose} title={init.isNew ? 'เพิ่มบัญชี' : `แก้ไข ${label(init.name)}`} busy={busy} onSubmit={submit}>
-      {init.isNew && <label>ชื่อบัญชี<input value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น ออมทรัพย์ กสิกร" autoFocus /></label>}
+      {init.isNew && <label>ชื่อบัญชี<input value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น ออมทรัพย์ กสิกร" /></label>}
       {!init.isNew && (
         <label>ชื่อที่แสดง
           <input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder={init.name} />
@@ -1007,7 +1007,7 @@ function WalletSheet({ init, onClose, onSave }) {
       <div className="field-label">ยอดเงินจริงตอนนี้</div>
       <label className="amount-field">
         <span>฿</span>
-        <input value={balance} onChange={(e) => setBalance(e.target.value)} inputMode="decimal" placeholder="0" autoFocus={!init.isNew} />
+        <input value={balance} onChange={(e) => setBalance(e.target.value)} inputMode="decimal" placeholder="0" />
       </label>
       <p className="muted small">ดูยอดจากแอปธนาคารแล้วใส่ตรงนี้ ระบบจะปรับยอดยกมาให้ตรงกับยอดจริง</p>
       {err && <p className="error">{err}</p>}
@@ -1026,8 +1026,17 @@ function Sheet({ title, onClose, onSubmit, busy, children }) {
   const [dy, setDy] = useState(0);
   const drag = useRef(null);
   useEffect(() => {
+    // iOS: overflow:hidden ไม่พอ — ตรึง body ไว้ที่ตำแหน่งเดิม หน้าหลังจะไม่กระโดดตอนคีย์บอร์ดขึ้น
+    const y = window.scrollY;
+    const b = document.body.style;
+    const prev = { position: b.position, top: b.top, left: b.left, right: b.right };
+    Object.assign(b, { position: 'fixed', top: `-${y}px`, left: '0', right: '0' });
     document.body.classList.add('no-scroll');
-    return () => document.body.classList.remove('no-scroll');
+    return () => {
+      Object.assign(b, prev);
+      document.body.classList.remove('no-scroll');
+      window.scrollTo(0, y);
+    };
   }, []);
   // ลากหัวแผ่นลงเพื่อปิด
   const down = (e) => { drag.current = { y: e.clientY }; e.currentTarget.setPointerCapture?.(e.pointerId); };

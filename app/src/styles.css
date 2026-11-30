@@ -442,3 +442,7 @@ html, body { overflow-x: hidden; }
 .chip { max-width: 100%; }
 .sheet-foot { margin-left: -16px; margin-right: -16px; width: auto; }
 .app { overflow-x: clip; }
+
+/* คีย์บอร์ด iOS: ให้แผ่นสูงตามพื้นที่ที่มองเห็นจริง และเลื่อนช่องที่พิมพ์ขึ้นมาไม่ชิดขอบ */
+.sheet { max-height: min(90dvh, 90svh); scroll-padding-bottom: 96px; }
+.sheet input:focus { scroll-margin-bottom: 96px; }
