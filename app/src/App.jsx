@@ -897,7 +897,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
       </div>
       {customCat !== null && (
         <div className="owner-row custom-cat">
-          <input autoFocus value={customCat} onChange={(e) => setCustomCat(e.target.value)} placeholder="ชื่อหมวด เช่น ค่าเทอม, ของขวัญ"
+          <input value={customCat} onChange={(e) => setCustomCat(e.target.value)} placeholder="ชื่อหมวด เช่น ค่าเทอม, ของขวัญ"
             enterKeyHint="done"
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (customCat.trim()) { setF({ ...f, category: customCat.trim() }); setCustomCat(null); } } }} />
           <button type="button" className="btn primary small-btn" disabled={!customCat.trim()}
