@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll, loadConfig, mutate, saveConfig } from './api.js';
 import { CatIcon, CategoryBars, DailyChart } from './charts.jsx';
 import { WalletLogo } from './logos.jsx';
+import { summarize, uploadSlips } from './upload.js';
 import {
   baht, daysInYm, nowHM, shiftYm, todayISO, ymLabel, ymOf, TH_MONTHS, TH_MONTHS_SHORT
 } from './format.js';
@@ -130,6 +131,25 @@ function Main({ cfg, onLogout }) {
   const [updatedAt, setUpdatedAt] = useState(cached ? new Date(cached.at) : null);
   const lastFetch = useRef(0);
   const pending = useRef(0);
+  const fileRef = useRef(null);
+  const [uploading, setUploading] = useState(null); // {done,total}
+
+  const onPickFiles = async (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = '';
+    if (!files.length) return;
+    setUploading({ done: 0, total: files.length });
+    try {
+      const t = await uploadSlips(cfg, files, setUploading);
+      setToast(summarize(t));
+    } catch (ex) {
+      setErr('ส่งรูปไม่สำเร็จ: ' + ex.message);
+    } finally {
+      setUploading(null);
+      reload();
+    }
+  };
+  const pickSlips = () => fileRef.current?.click();
 
   const setData = useCallback((d) => { setDataRaw(d); writeCache(cfg, d); }, [cfg]);
 
@@ -191,7 +211,7 @@ function Main({ cfg, onLogout }) {
       {data && tab === 'tx' && (
         <TransactionsTab model={model} ym={ym} setYm={setYm} wallet={wallet} setWallet={setWallet}
           loading={loading} reload={reload} updatedAt={updatedAt} goBudget={() => setTab('budget')}
-          onOpen={(tx) => setSheet({ kind: 'tx', tx })}
+          onOpen={(tx) => setSheet({ kind: 'tx', tx })} pickSlips={pickSlips}
           onDelete={(tx) => save('delete', { key: tx.key }).catch((ex) => setErr(ex.message))} />
       )}
       {data && tab === 'report' && <ReportTab model={model} ym={ym} setYm={setYm} wallet={wallet} />}
@@ -212,6 +232,17 @@ function Main({ cfg, onLogout }) {
         <TabBtn id="wallets" cur={tab} set={setTab} icon="👛" label="บัญชี" />
       </nav>
 
+      <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onPickFiles} />
+      {uploading && (
+        <div className="upload-card" role="status">
+          <div className="upload-head">
+            <span className="spinner" aria-hidden="true" />
+            <b>กำลังอ่านสลิป {uploading.done}/{uploading.total}</b>
+          </div>
+          <span className="track"><span className="fill" style={{ width: `${uploading.total ? (uploading.done / uploading.total) * 100 : 0}%` }} /></span>
+          <span className="muted tiny">ใบละประมาณ 5–10 วินาที · ใช้แอปต่อได้เลย</span>
+        </div>
+      )}
       {toast && <div className="toast" role="status">✓ {toast}</div>}
 
       {sheet?.kind === 'tx' && (
@@ -267,7 +298,7 @@ function MonthTabs({ ym, setYm }) {
   const months = Array.from({ length: 12 }, (_, i) => shiftYm(cur, i - 11));
   useEffect(() => {
     const el = ref.current?.querySelector('.on');
-    el?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    el?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'instant' });
   }, [ym]);
   const label = (m) => {
     if (m === cur) return 'เดือนนี้';
@@ -336,7 +367,7 @@ function SwipeRow({ children, onDelete }) {
   );
 }
 
-function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen, onDelete }) {
+function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen, onDelete, pickSlips }) {
   const [q, setQ] = useState('');
   const [searching, setSearching] = useState(false);
   const all = monthOf(model, ym, wallet);
@@ -367,6 +398,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
             {wallet ? <><WalletLogo name={wallet} size={16} /> {wallet}</> : 'ยอดเงินทุกบัญชี'}
           </span>
           <span className="home-actions">
+            <button className="pill-btn" onClick={pickSlips}>📷 เพิ่มจากสลิป</button>
             <button className="icon-btn" onClick={() => { setSearching((v) => !v); setQ(''); }} aria-label="ค้นหา">⌕</button>
             <button className={'icon-btn' + (loading ? ' spin' : '')} onClick={reload} aria-label="โหลดใหม่">↻</button>
           </span>
@@ -417,6 +449,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
           <div className="empty-icon" aria-hidden="true">{needle ? '🔍' : '🧾'}</div>
           <p>{needle ? `ไม่พบ “${q}”` : `ยังไม่มีรายการใน${ymLabel(ym)}`}</p>
           {!needle && <p className="muted small">จ่ายเงินแล้วปิดแอปธนาคาร รายการจะเข้ามาเอง<br />หรือกดปุ่ม ＋ ด้านล่างเพื่อบันทึกเอง</p>}
+          {!needle && <button className="btn primary" onClick={pickSlips}>📷 เลือกสลิปจากรูปภาพ</button>}
         </div>
       )}
 
@@ -861,10 +894,28 @@ function WalletSheet({ init, onClose, onSave }) {
 }
 
 function Sheet({ title, onClose, onSubmit, busy, children }) {
+  const [dy, setDy] = useState(0);
+  const drag = useRef(null);
+  useEffect(() => {
+    document.body.classList.add('no-scroll');
+    return () => document.body.classList.remove('no-scroll');
+  }, []);
+  // ลากหัวแผ่นลงเพื่อปิด
+  const down = (e) => { drag.current = { y: e.clientY }; e.currentTarget.setPointerCapture?.(e.pointerId); };
+  const move = (e) => { if (drag.current) setDy(Math.max(0, e.clientY - drag.current.y)); };
+  const up = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    if (dy > 110) onClose();
+    else setDy(0);
+  };
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={onSubmit}>
-        <div className="sheet-grip" aria-hidden="true" />
+      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={onSubmit}
+        style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: drag.current ? 'none' : undefined }}>
+        <div className="sheet-drag" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <div className="sheet-grip" aria-hidden="true" />
+        </div>
         <div className="sheet-head">
           <button type="button" className="link" onClick={onClose}>ยกเลิก</button>
           <b>{title}</b>

@@ -413,9 +413,16 @@ function ingest_(text, source, skipUnparsed, onlyYm) {
   var tx = ss.getSheetByName(SHEETS.TX);
   var last = tx.getLastRow();
   if (last >= 2) {
-    var keys = tx.getRange(2, KEY_COL, last - 1, 1).getValues();
-    for (var i = 0; i < keys.length; i++) {
-      if (keys[i][0] === key) return { ok: true, status: 'duplicate', key: key };
+    // กันซ้ำ: (1) key เดียวกัน (2) วัน+เวลา(นาที)+ยอด+บัญชี ตรงกัน — กรณี OCR อ่านเลขอ้างอิงต่างกัน
+    var rows = tx.getRange(2, 1, last - 1, KEY_COL).getValues();
+    var hm = String(r.time || '').slice(0, 5);
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (String(row[KEY_COL - 1]) === key) return { ok: true, status: 'duplicate', key: key };
+      if (hm && Number(row[3]) === Number(r.amount) && String(row[6]) === r.account &&
+          fmtCell_(row[0], 'yyyy-MM-dd') === r.date && fmtCell_(row[1], 'HH:mm').slice(0, 5) === hm) {
+        return { ok: true, status: 'duplicate', key: String(row[KEY_COL - 1]) };
+      }
     }
   }
 
