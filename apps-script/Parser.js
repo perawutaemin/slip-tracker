@@ -95,6 +95,42 @@ function parseDate_(text) {
   return null;
 }
 
+// เลขอ้างอิงที่มีวันที่ฝังอยู่ เช่น C20261130633412638640 → 2026-11-30
+function dateFromRef_(ref) {
+  var m = String(ref || '').match(/(20\d\d)(0[1-9]|1[0-2])([0-3]\d)\d{4,}/);
+  return m ? mkDate_(Number(m[1]), Number(m[2]), Number(m[3])) : null;
+}
+
+// OCR อ่านเดือนไทยเพี้ยน เช่น "30 W.a.2569 - 12:12" (พ.ย.) → ใช้วัน + ปี แล้วเดาเดือนที่ใกล้ปัจจุบันที่สุดที่ไม่เกินวันนี้
+var OCR_MONTH_HINTS = [
+  [/^[Wwพ]/, [5, 11]],          // พ.ค. / พ.ย.
+  [/^[มuN]/, [1, 3, 6]],       // ม.ค. / มี.ค. / มิ.ย.
+  [/^[กn]/, [2, 7, 9]],        // ก.พ. / ก.ค. / ก.ย.
+  [/^[เl]/, [4]],               // เม.ย.
+  [/^[สa]/, [8]],               // ส.ค.
+  [/^[ตg]/, [10]],              // ต.ค.
+  [/^[ธs]/, [12]]               // ธ.ค.
+];
+
+function fuzzyDate_(text, now) {
+  var m = text.match(/(?:^|[^\d])([0-3]?\d)\s+([^\s\d][^\s]{0,7}?)\s*(25\d\d|20\d\d)(?!\d)/);
+  if (!m) return null;
+  var day = Number(m[1]);
+  var year = normYear_(m[3], false);
+  var months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  for (var i = 0; i < OCR_MONTH_HINTS.length; i++) {
+    if (OCR_MONTH_HINTS[i][0].test(m[2])) { months = OCR_MONTH_HINTS[i][1]; break; }
+  }
+  var limit = new Date(now.getTime() + 36 * 3600 * 1000); // เผื่อเขตเวลา
+  var best = null;
+  months.forEach(function (mo) {
+    var dt = new Date(year, mo - 1, day);
+    if (dt.getDate() !== day || dt > limit) return;
+    if (!best || dt > best) best = dt;
+  });
+  return best ? mkDate_(best.getFullYear(), best.getMonth() + 1, best.getDate()) : null;
+}
+
 function mkDate_(y, mo, d) {
   if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return null;
   return y + '-' + pad2_(mo) + '-' + pad2_(d);
@@ -133,11 +169,22 @@ function parseCounterparty_(lines) {
   return '';
 }
 
+// หมวดพื้นฐานเมื่อไม่ตรงกฎในแท็บ Categories (ดูจากชื่อร้าน/ผู้รับ)
+var BUILTIN_CATEGORIES = [
+  [/ข้าว|แกง|ก๋วยเตี๋ยว|อาหาร|ส้มตำ|หมูกระทะ|ชาบู|กาแฟ|coffee|cafe|คาเฟ่|ชานม|เบเกอรี่|ร้านน้ำ/i, 'อาหาร/ของใช้'],
+  [/lawson|cj\b|cj\s*\d|cj more|family\s*mart|tops|7-?11|7-eleven|mini\s*big\s*c|ซุปเปอร์|มาร์ท|mart/i, 'อาหาร/ของใช้'],
+  [/grab|bolt|lineman|line man|robinhood|foodpanda|วิน|แท็กซี่|taxi/i, 'เดินทาง/เดลิเวอรี'],
+  [/ptt|ปตท|bangchak|บางจาก|shell|caltex|esso|pt\s*station/i, 'น้ำมัน']
+];
+
 function categorize_(counterparty, text, rules) {
   var hay = (counterparty + '\n' + text).toLowerCase();
   for (var i = 0; i < (rules || []).length; i++) {
     var kw = String(rules[i][0] || '').trim().toLowerCase();
     if (kw && hay.indexOf(kw) !== -1) return String(rules[i][1]);
+  }
+  for (var j = 0; j < BUILTIN_CATEGORIES.length; j++) {
+    if (BUILTIN_CATEGORIES[j][0].test(counterparty || '')) return BUILTIN_CATEGORIES[j][1];
   }
   return 'ไม่ระบุ';
 }
@@ -155,7 +202,8 @@ function parseSlip(text, opts) {
   var joined = lines.join('\n');
 
   var amount = parseAmount_(lines);
-  var date = parseDate_(joined);
+  var ref = parseRef_(lines);
+  var date = parseDate_(joined) || dateFromRef_(ref) || fuzzyDate_(joined, opts.now || new Date());
   var counterparty = parseCounterparty_(lines);
 
   var type = INCOME_RE.test(joined) ? 'รายรับ' : 'รายจ่าย';
@@ -178,6 +226,6 @@ function parseSlip(text, opts) {
     counterparty: counterparty,
     category: isSelf ? 'โอนระหว่างบัญชี' : categorize_(counterparty, joined, opts.rules),
     account: detectSource_(joined, opts.source),
-    ref: parseRef_(lines)
+    ref: ref
   };
 }

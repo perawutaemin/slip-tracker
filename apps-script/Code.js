@@ -94,7 +94,28 @@ function ensureSheet_(ss, name, headers) {
 }
 
 // ---------- Web App ----------
+/** ห่อ handlePost_ เพื่อจดบันทึกสั้นๆ 30 คำขอล่าสุด (สถานะ + ความยาวข้อความ ไม่เก็บเนื้อหา) */
 function doPost(e) {
+  var out = handlePost_(e);
+  try {
+    var res = JSON.parse(out.getContent());
+    var body = {};
+    try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (x) { /* ignore */ }
+    var props = PropertiesService.getScriptProperties();
+    var log = JSON.parse(props.getProperty('RECENT_REQS') || '[]');
+    log.unshift({
+      at: Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm:ss'),
+      action: body.action || 'ingest',
+      textLen: String(body.text || '').length,
+      tokenLen: String(body.token || '').length,
+      status: res.status || res.error || (res.ok ? 'ok' : 'fail')
+    });
+    props.setProperty('RECENT_REQS', JSON.stringify(log.slice(0, 30)));
+  } catch (x) { /* logging must never break the request */ }
+  return out;
+}
+
+function handlePost_(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var props = PropertiesService.getScriptProperties();
@@ -116,6 +137,7 @@ function doPost(e) {
       if (action === 'add') return json_(addManual_(body));
       if (action === 'update') return json_(updateTx_(body));
       if (action === 'delete') return json_(deleteTx_(body));
+      if (action === 'reprocess') return json_(reprocessUnparsed_());
       if (action === 'setBudget') return json_(setKeyValue_(SHEETS.BUDGETS, BUDGET_HEADERS, body.category, body.amount));
       if (action === 'setWallet') return json_(setKeyValue_(SHEETS.WALLETS, WALLET_HEADERS, body.name, body.opening));
       return json_({ ok: false, error: 'unknown action' });
@@ -140,7 +162,9 @@ function doGet(e) {
     var u = ss.getSheetByName(SHEETS.UNPARSED);
     var n = u.getLastRow() - 1;
     var rows = n > 0 ? u.getRange(Math.max(2, n - 18), 1, Math.min(n, 20), 4).getValues() : [];
-    return json_({ ok: true, count: Math.max(0, n), rows: rows.map(function (r) {
+    return json_({ ok: true, count: Math.max(0, n),
+      recent: JSON.parse(PropertiesService.getScriptProperties().getProperty('RECENT_REQS') || '[]'),
+      rows: rows.map(function (r) {
       return { at: fmtCell_(r[0], 'yyyy-MM-dd HH:mm'), source: r[1], missing: r[2], text: String(r[3]) };
     }) });
   }
@@ -294,7 +318,26 @@ function deleteTx_(b) {
   return { ok: true, status: 'deleted' };
 }
 
-function ingest_(text, source) {
+/** อ่านแท็บ Unparsed ใหม่ด้วยตัวอ่านล่าสุด — ที่อ่านได้ย้ายไป Transactions */
+function reprocessUnparsed_() {
+  var sh = openSs_().getSheetByName(SHEETS.UNPARSED);
+  var last = sh.getLastRow();
+  var result = { ok: true, saved: 0, duplicate: 0, removed: 0, still: 0 };
+  if (last < 2) return result;
+  var rows = sh.getRange(2, 1, last - 1, 4).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var r = ingest_(String(rows[i][3] || ''), String(rows[i][1] || ''), true);
+    if (r.status === 'saved' || r.status === 'duplicate' || r.status === 'ignored') {
+      result[r.status === 'ignored' ? 'removed' : r.status]++;
+      sh.deleteRow(i + 2);
+    } else {
+      result.still++;
+    }
+  }
+  return result;
+}
+
+function ingest_(text, source, skipUnparsed) {
   var props = PropertiesService.getScriptProperties();
   var ss = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
   var rules = readRules_(ss);
@@ -304,9 +347,11 @@ function ingest_(text, source) {
 
   if (!r.ok) {
     // รูปที่ไม่น่าใช่สลิปเลย (รูปทั่วไป) → ข้าม ไม่เก็บข้อความ
-    var slipish = /บาท|THB|฿|โอนเงิน|ชำระ|จ่ายเงิน|รหัสอ้างอิง|เลขที่รายการ|transfer|payment|successful|สำเร็จ/i.test(text);
+    // ต้องมีทั้ง "ตัวเลขเงิน" และ "คำของสลิป" ถึงจะเก็บไว้ตรวจ (กันภาพหน้าจออีเมล/แชท/QR รับเงิน)
+    var slipish = /\d[\d,]*\.\d{2}\s*(บาท|THB)|฿\s*\d/.test(text) &&
+      /สำเร็จ|รหัสอ้างอิง|เลขที่รายการ|ค่าธรรมเนียม|successful|reference/i.test(text);
     if (!slipish) return { ok: false, status: 'ignored', reason: 'not a slip' };
-    ss.getSheetByName(SHEETS.UNPARSED).appendRow([new Date(), source, r.missing.join(','), text]);
+    if (!skipUnparsed) ss.getSheetByName(SHEETS.UNPARSED).appendRow([new Date(), source, r.missing.join(','), text]);
     return { ok: false, status: 'unparsed', missing: r.missing };
   }
 

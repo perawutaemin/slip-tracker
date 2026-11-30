@@ -91,3 +91,91 @@ test('รูปที่ไม่ใช่สลิป → ok=false', () => {
   assert.equal(r.ok, false);
   assert.deepEqual(r.missing, ['amount', 'date']);
 });
+
+// ---- จากสลิปกรุงไทยจริง (OCR บน iPhone อ่าน "พ.ย." เพี้ยน) — ลบชื่อ/เลขบัญชีแล้ว ----
+const NOW = new Date(2026, 10, 30, 13, 30);
+
+test('กรุงไทย จ่ายบิล: เดือน OCR เพี้ยน "W.a." + วันที่จากเลขอ้างอิง', () => {
+  const r = parseSlip(`Krungthai
+กรุงไทย
+จ่ายบิลสำเร็จ
+รหัสอ้างอิง
+C20261130633412638640
+จาก
+นาย ทดสอบ *
+กรุงไทย
+XXX-X-XX000-0
+ไปยัง
+ข้าวแกงนายดล
+010753600031501)
+รหัสร้านค้า
+รหัสธุรกรรม
+KB000001697380
+จำนวนเงิน
+ค่าธรรมเนียม
+วันที่ทำรายการ
+60.00 บาท
+0.00 บาท
+30 W.a.2569 - 12:12`, { now: NOW });
+  assert.equal(r.ok, true);
+  assert.equal(r.date, '2026-11-30');
+  assert.equal(r.time, '12:12');
+  assert.equal(r.amount, 60);
+  assert.equal(r.account, 'กรุงไทย');
+  assert.equal(r.counterparty, 'ข้าวแกงนายดล');
+  assert.equal(r.category, 'อาหาร/ของใช้');
+  assert.equal(r.ref, 'C20261130633412638640');
+});
+
+test('กรุงไทย โอนพร้อมเพย์: ไม่มีวันที่ในเลขอ้างอิง → เดาเดือนจาก "W.g."', () => {
+  const r = parseSlip(`Krungthai
+กรุงไทย
+โอนเงินสำเร็จ
+รหัสอ้างอิง A91f665915b8d46ce
+จาก
+นาย ทดสอบ *
+กรุงไทย
+XXX-X-XX000-0
+ไปยัง
+นาย ผู้รับ ทดสอบ
+พร้อมเพย์
+XXX-XXXXXXXX-0000
+จำนวนเงิน
+ค่าธรรมเนียม
+วันที่ทำรายการ
+500.00 บาท
+0.00 บาท
+30 W.g. 2569 -11:20`, { now: NOW });
+  assert.equal(r.ok, true);
+  assert.equal(r.date, '2026-11-30');
+  assert.equal(r.time, '11:20');
+  assert.equal(r.amount, 500);
+  assert.equal(r.counterparty, 'นาย ผู้รับ ทดสอบ');
+  assert.equal(r.ref, 'A91f665915b8d46ce');
+});
+
+test('กรุงไทย: "29 W.8.2569" + LAWSON → อาหาร/ของใช้', () => {
+  const r = parseSlip(`Krungthai
+จ่ายบิลสำเร็จ
+รหัสอ้างอิง C20261129633321541621
+ไปยัง
+LAWSON108_P3532 -BUUIC
+จำนวนเงิน
+ค่าธรรมเนียม
+วันที่ทำรายการ
+46.00 บาท
+0.00 บาท
+29 W.8.2569 -21:14`, { now: NOW });
+  assert.equal(r.date, '2026-11-29');
+  assert.equal(r.amount, 46);
+  assert.equal(r.category, 'อาหาร/ของใช้');
+});
+
+test('หน้าจอ QR รับเงิน (ไม่ใช่สลิป) → ok=false', () => {
+  const r = parseSlip(`THAI QR PAYMENT
+Prompt Pay
+สแกน QR เพื่อจ่าย
+ชื่อ: นาย ทดสอบ
+เลขที่อ้างอิง: 004999103071386`, { now: NOW });
+  assert.equal(r.ok, false);
+});
