@@ -32,7 +32,7 @@ xxx-x-x5678-x
   assert.equal(r.time, '14:22');
   assert.equal(r.amount, 1250);
   assert.equal(r.type, 'รายจ่าย');
-  assert.equal(r.account, 'กรุงไทย');
+  assert.equal(r.account, 'กรุงไทย 1234');
   assert.equal(r.counterparty, 'ร้าน 7-Eleven สาขา 1234');
   assert.equal(r.category, 'อาหาร/ของใช้');
   assert.equal(r.ref, '2026113014221234');
@@ -121,7 +121,7 @@ KB000001697380
   assert.equal(r.date, '2026-11-30');
   assert.equal(r.time, '12:12');
   assert.equal(r.amount, 60);
-  assert.equal(r.account, 'กรุงไทย');
+  assert.equal(r.account, 'กรุงไทย 0000');
   assert.equal(r.counterparty, 'ข้าวแกงนายดล');
   assert.equal(r.category, 'อาหาร/ของใช้');
   assert.equal(r.ref, 'C20261130633412638640');
@@ -229,7 +229,7 @@ XXX-X-XX000-0
 ค่าธรรมเนียม 0.00 บาท
 24 W.a.2569 - 10:00`, { now: NOW });
   assert.equal(r.type, 'โอนระหว่างบัญชี');
-  assert.equal(r.account, 'กรุงไทย');
+  assert.equal(r.account, 'กรุงไทย 0000');
   assert.equal(r.amount, 100);
 });
 
@@ -248,4 +248,33 @@ test('OCR อ่าน "ต.ค." เป็น "0.A." → 31 ต.ค.', () => {
   assert.equal(r.ok, true);
   assert.equal(r.date, '2026-10-31');
   assert.equal(r.amount, 50);
+});
+
+test('แยกบัญชีต้นทางจากเลขท้าย (ไม่สับกับบัญชีผู้รับพร้อมเพย์)', () => {
+  const base = (acct) => `Krungthai
+โอนเงินสำเร็จ
+รหัสอ้างอิง A1${acct}
+จาก
+นาย ทดสอบ *
+กรุงไทย
+${acct}
+ไปยัง
+นาย ผู้รับ ทดสอบ
+พร้อมเพย์
+XXX-XXXXXXXX-7435
+จำนวนเงิน
+10.00 บาท
+30 W.a.2569 - 15:00`;
+  assert.equal(parseSlip(base('XXX-X-XX391-5'), { now: NOW }).account, 'กรุงไทย 3915');
+  assert.equal(parseSlip(base('XXX-X-XX040-6'), { now: NOW }).account, 'กรุงไทย 0406');
+  assert.equal(parseSlip(base('XXX-X-XX326-3'), { now: NOW }).account, 'กรุงไทย 3263');
+});
+
+test('TrueMoney ไม่มีเลขบัญชี → ชื่อบัญชีคงเดิม', () => {
+  const r = parseSlip(`TrueMoney
+ชำระเงินสำเร็จ
+฿45.00
+ร้านค้า: ร้านทดสอบ
+15/11/2569 12:01`, {});
+  assert.equal(r.account, 'TrueMoney');
 });

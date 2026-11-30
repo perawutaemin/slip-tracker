@@ -14,7 +14,10 @@ const BRANDS = {
 };
 
 export function brandOf(name) {
-  return BRANDS[name] || { slug: null, short: (name || '?').trim().slice(0, 2), bg: '#898781', fg: '#ffffff' };
+  const n = String(name || '');
+  const key = BRANDS[n] ? n : Object.keys(BRANDS).find((k) => n.startsWith(k + ' '));
+  if (key) return BRANDS[key];
+  return { slug: null, short: n.trim().slice(0, 2) || '?', bg: '#898781', fg: '#ffffff' };
 }
 
 const missing = new Set();

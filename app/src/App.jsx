@@ -816,11 +816,18 @@ function ShortcutsCard({ cfg }) {
 }
 
 // ================= แผ่นเพิ่ม/แก้ไขรายการ =================
+// บัญชีที่ใช้ล่าสุด (เดาให้ตอนเพิ่มรายการเอง)
+function lastUsedAccount(model) {
+  const t = model.tx.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+  return t?.account || model.walletNames[0];
+}
+
 function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
   const isNew = !tx;
   const [f, setF] = useState(() => tx
     ? { ...tx, amount: String(tx.amount) }
-    : { date: todayISO(), time: nowHM(), type: 'รายจ่าย', amount: '', counterparty: '', category: 'อื่นๆ', account: defaultWallet || 'เงินสด' });
+    : { date: todayISO(), time: nowHM(), type: 'รายจ่าย', amount: '', counterparty: '', category: 'อื่นๆ',
+        account: defaultWallet || lastUsedAccount(model) || 'เงินสด' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);

@@ -38,6 +38,22 @@ function detectSource_(text, hint) {
   return 'ไม่ทราบ';
 }
 
+// เลขท้าย 4 หลักของบัญชีต้นทาง เช่น "XXX-X-XX391-5" → "3915" (ดูช่วง "จาก" ... "ไปยัง" ก่อน)
+var ACCT_RE = /[xX\d*•]{3}-[xX\d*•]-[xX\d*•]{2}(\d{3})-(\d)/;
+function sourceLast4_(text) {
+  var t = String(text || '');
+  var from = t.search(/(^|\n)\s*(จาก|from)\b/i);
+  var to = t.search(/(^|\n)\s*(ไปยัง|ไปที่|to)\b/i);
+  var seg = from >= 0 ? t.slice(from, to > from ? to : undefined) : t;
+  var m = seg.match(ACCT_RE) || (from >= 0 ? null : t.match(ACCT_RE));
+  return m ? m[1] + m[2] : '';
+}
+
+function withLast4_(account, last4) {
+  if (!last4 || account === 'ไม่ทราบ' || account === SOURCES.tmn) return account;
+  return account + ' ' + last4;
+}
+
 function toNumber_(s) {
   return Number(String(s).replace(/,/g, ''));
 }
@@ -260,7 +276,7 @@ function parseSlip(text, opts) {
     counterparty: counterparty,
     category: isSelf ? 'โอนระหว่างบัญชี' : categorize_(counterparty, joined, opts.rules),
     // ตัดชื่อผู้รับออกก่อนเดาบัญชี (เช่น กรุงไทย → ผู้รับ "ทรูมันนี่" ต้องเป็นบัญชีกรุงไทย ไม่ใช่ TrueMoney)
-    account: detectSource_(counterparty ? joined.split(counterparty).join(' ') : joined, opts.source),
+    account: withLast4_(detectSource_(counterparty ? joined.split(counterparty).join(' ') : joined, opts.source), sourceLast4_(joined)),
     ref: ref
   };
 }

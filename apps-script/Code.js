@@ -141,6 +141,7 @@ function handlePost_(e) {
       if (action === 'ingest') return json_(ingest_(text, String(body.source || '').toLowerCase()));
       if (action === 'renameCategory') return json_(renameCategory_(body.from, body.to));
       if (action === 'reclassifyOwners') return json_(reclassifyOwners_());
+      if (action === 'reassignAccounts') return json_(reassignAccounts_());
       if (action === 'setOwners') {
         var names = String(body.names || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).join(',');
         PropertiesService.getScriptProperties().setProperty('OWNER_NAMES', names);
@@ -389,6 +390,34 @@ function reclassifyOwners_() {
     sh.getRange(2, 3, last - 1, 5).setValues(vals.map(function (r) { return [r[2], r[3], r[4], r[5], r[6]]; }));
   }
   return { ok: true, changed: n, accountFixed: fixed };
+}
+
+/** รายการเดิมที่บัญชีเป็นแค่ "กรุงไทย" → "กรุงไทย 3915" ตามเลขท้ายบัญชีในข้อความสลิป */
+function reassignAccounts_() {
+  var sh = openSs_().getSheetByName(SHEETS.TX);
+  var last = sh.getLastRow();
+  if (last < 2) return { ok: true, changed: 0 };
+  var vals = sh.getRange(2, 1, last - 1, 11).getValues(); // A..K
+  var n = 0, counts = {};
+  vals.forEach(function (r) {
+    var acct = String(r[6]);
+    if (/\d{4}$/.test(acct) || acct === 'TrueMoney' || acct === 'เงินสด') return;
+    var last4 = sourceLast4_(String(r[10]));
+    if (!last4) return;
+    var base = acct === 'ไม่ทราบ' ? '' : acct;
+    if (!base) return;
+    var next = base + ' ' + last4;
+    var oldKey = String(r[KEY_COL - 1]);
+    r[6] = next;
+    if (oldKey.indexOf(acct + '|') === 0) r[KEY_COL - 1] = next + oldKey.slice(acct.length);
+    counts[next] = (counts[next] || 0) + 1;
+    n++;
+  });
+  if (n) {
+    sh.getRange(2, 7, last - 1, 1).setValues(vals.map(function (r) { return [r[6]]; }));
+    sh.getRange(2, KEY_COL, last - 1, 1).setValues(vals.map(function (r) { return [r[KEY_COL - 1]]; }));
+  }
+  return { ok: true, changed: n, accounts: counts };
 }
 
 /** เปลี่ยนชื่อหมวดของทุกรายการ เช่น ไม่ระบุ → อื่นๆ */
