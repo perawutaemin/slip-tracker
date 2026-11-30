@@ -448,7 +448,6 @@ function SwipeRow({ children, onDelete }) {
 
 function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen, onDelete, pickSlips }) {
   const [q, setQ] = useState('');
-  const [searching, setSearching] = useState(false);
   const all = monthOf(model, ym, wallet);
   const needle = q.trim().toLowerCase();
   const list = needle
@@ -478,8 +477,6 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
           </span>
           <span className="home-actions">
             <button className="pill-btn" onClick={pickSlips}><Camera size={15} /> เพิ่มจากสลิป</button>
-            <button className="icon-btn" onClick={() => { setSearching((v) => !v); setQ(''); }} aria-label="ค้นหา"><Search size={20} /></button>
-            <button className={'icon-btn' + (loading ? ' spin' : '')} onClick={reload} aria-label="โหลดใหม่"><RefreshCw size={19} /></button>
           </span>
         </div>
         <div className={'balance-num' + (balance < 0 ? ' neg' : '')}>{baht(balance)}</div>
@@ -516,12 +513,12 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
 
       <MonthTabs ym={ym} setYm={setYm} />
 
-      {searching && (
-        <div className="search">
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาร้าน หมวด หรือจำนวนเงิน" />
-          {q && <button onClick={() => setQ('')} aria-label="ล้าง"><X size={18} /></button>}
-        </div>
-      )}
+      <div className="search">
+        <Search size={18} className="search-icon" aria-hidden="true" />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาร้าน หมวด หรือจำนวนเงิน"
+          enterKeyHint="search" onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        {q && <button onClick={() => setQ('')} aria-label="ล้าง"><X size={18} /></button>}
+      </div>
 
       {!groups.length && (
         <div className="empty">

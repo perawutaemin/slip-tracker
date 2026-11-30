@@ -446,3 +446,7 @@ html, body { overflow-x: hidden; }
 /* คีย์บอร์ด iOS: ให้แผ่นสูงตามพื้นที่ที่มองเห็นจริง และเลื่อนช่องที่พิมพ์ขึ้นมาไม่ชิดขอบ */
 .sheet { max-height: min(90dvh, 90svh); scroll-padding-bottom: 96px; }
 .sheet input:focus { scroll-margin-bottom: 96px; }
+.search { margin: 4px 0 12px; }
+.search input { padding-left: 40px; -webkit-appearance: none; appearance: none; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search .search-icon { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
