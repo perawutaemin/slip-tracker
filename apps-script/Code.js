@@ -97,6 +97,7 @@ function ensureSheet_(ss, name, headers) {
 /** ห่อ handlePost_ เพื่อจดบันทึกสั้นๆ 30 คำขอล่าสุด (สถานะ + ความยาวข้อความ ไม่เก็บเนื้อหา) */
 function doPost(e) {
   var out = handlePost_(e);
+  invalidateList_();
   try {
     var res = JSON.parse(out.getContent());
     var body = {};
@@ -161,6 +162,11 @@ function doGet(e) {
   if (!p.token || p.token !== PropertiesService.getScriptProperties().getProperty('API_TOKEN')) {
     return json_({ ok: false, error: 'unauthorized' });
   }
+  var cache = CacheService.getScriptCache();
+  if (p.action === 'list') {
+    var hit = cache.get(LIST_CACHE_KEY);
+    if (hit) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
+  }
   var ss = openSs_();
   if (p.action === 'unparsed') {
     // 20 แถวล่าสุดในแท็บ Unparsed (ไว้ปรับตัวอ่านสลิป)
@@ -173,13 +179,20 @@ function doGet(e) {
       return { at: fmtCell_(r[0], 'yyyy-MM-dd HH:mm'), source: r[1], missing: r[2], text: String(r[3]) };
     }) });
   }
-  return json_({
+  var payload = JSON.stringify({
     ok: true,
     transactions: listTx_(ss),
     categories: listCategories_(ss),
     budgets: readKeyValues_(ss, SHEETS.BUDGETS, BUDGET_HEADERS),
     wallets: readKeyValues_(ss, SHEETS.WALLETS, WALLET_HEADERS)
   });
+  if (payload.length < 95000) cache.put(LIST_CACHE_KEY, payload, 21600); // แคช 6 ชม. (ล้างทุกครั้งที่มีการแก้)
+  return ContentService.createTextOutput(payload).setMimeType(ContentService.MimeType.JSON);
+}
+
+var LIST_CACHE_KEY = 'list_v1';
+function invalidateList_() {
+  try { CacheService.getScriptCache().remove(LIST_CACHE_KEY); } catch (e) { /* ignore */ }
 }
 
 // ---------- งบประมาณ / กระเป๋าเงิน (ชีตแบบ key → ตัวเลข) ----------

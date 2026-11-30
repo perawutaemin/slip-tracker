@@ -92,8 +92,34 @@ function Setup({ onDone }) {
 }
 
 // ================= โครงหลัก + แท็บด้านล่าง =================
+// ---- แคชข้อมูลในเครื่อง: เปิดแอปแล้วเห็นทันที ----
+const DATA_KEY = 'slip-tracker:data';
+function readCache(cfg) {
+  if (cfg.demo) return null;
+  try {
+    const c = JSON.parse(localStorage.getItem(DATA_KEY));
+    return c && c.url === cfg.url ? c : null;
+  } catch { return null; }
+}
+function writeCache(cfg, data) {
+  if (cfg.demo) return;
+  try { localStorage.setItem(DATA_KEY, JSON.stringify({ url: cfg.url, at: Date.now(), data })); } catch { /* full */ }
+}
+
+// อัปเดตหน้าจอทันที (optimistic) ก่อนส่งไป Sheet
+function applyLocal(data, action, p) {
+  const d = { ...data, transactions: [...(data.transactions || [])], budgets: { ...(data.budgets || {}) }, wallets: { ...(data.wallets || {}) } };
+  if (action === 'add') d.transactions.push({ ref: '', ...p, amount: Number(p.amount), key: 'tmp|' + Date.now() });
+  else if (action === 'update') d.transactions = d.transactions.map((t) => (t.key === p.key ? { ...t, ...p, amount: p.amount !== undefined ? Number(p.amount) : t.amount } : t));
+  else if (action === 'delete') d.transactions = d.transactions.filter((t) => t.key !== p.key);
+  else if (action === 'setBudget') { if (p.amount === null) delete d.budgets[p.category]; else d.budgets[p.category] = Number(p.amount); }
+  else if (action === 'setWallet') { if (p.opening === null) delete d.wallets[p.name]; else d.wallets[p.name] = Number(p.opening); }
+  return d;
+}
+
 function Main({ cfg, onLogout }) {
-  const [data, setData] = useState(null);
+  const cached = useMemo(() => readCache(cfg), [cfg]);
+  const [data, setDataRaw] = useState(cached?.data || null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState('tx');
@@ -101,7 +127,11 @@ function Main({ cfg, onLogout }) {
   const [wallet, setWallet] = useState(null); // null = ทุกบัญชี
   const [sheet, setSheet] = useState(null); // {kind:'tx', tx} | {kind:'budget', ...} | {kind:'wallet', ...}
   const [toast, setToast] = useState('');
-  const [updatedAt, setUpdatedAt] = useState(null);
+  const [updatedAt, setUpdatedAt] = useState(cached ? new Date(cached.at) : null);
+  const lastFetch = useRef(0);
+  const pending = useRef(0);
+
+  const setData = useCallback((d) => { setDataRaw(d); writeCache(cfg, d); }, [cfg]);
 
   useEffect(() => {
     if (!toast) return;
@@ -110,9 +140,12 @@ function Main({ cfg, onLogout }) {
   }, [toast]);
 
   const reload = useCallback(async () => {
+    if (pending.current > 0) return; // รอให้การบันทึกเสร็จก่อน จะได้ไม่ทับของที่เพิ่งแก้
     setLoading(true);
+    lastFetch.current = Date.now();
     try {
-      setData(await fetchAll(cfg));
+      const fresh = await fetchAll(cfg);
+      if (pending.current === 0) setData(fresh);
       setUpdatedAt(new Date());
       setErr('');
     } catch (ex) {
@@ -120,23 +153,34 @@ function Main({ cfg, onLogout }) {
     } finally {
       setLoading(false);
     }
-  }, [cfg]);
+  }, [cfg, setData]);
 
   useEffect(() => { reload(); }, [reload]);
-  // จ่ายเงินเสร็จ → สลับกลับมาที่แอป → โหลดใหม่อัตโนมัติ
+  // สลับกลับมาที่แอป → โหลดใหม่เบื้องหลัง (ไม่เกินทุก 20 วินาที)
   useEffect(() => {
-    const onVis = () => document.visibilityState === 'visible' && reload();
+    const onVis = () => document.visibilityState === 'visible' && Date.now() - lastFetch.current > 20000 && reload();
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [reload]);
 
   const model = useMemo(() => buildModel(data), [data]);
 
+  // บันทึกแบบไม่ต้องรอ: เปลี่ยนหน้าจอก่อน แล้วส่งไป Sheet เบื้องหลัง
   const save = async (action, payload) => {
-    await mutate(cfg, action, payload);
+    const before = data;
+    setData(applyLocal(data, action, payload));
     setSheet(null);
     setToast(action === 'delete' ? 'ลบรายการแล้ว' : action === 'add' ? 'บันทึกรายการแล้ว' : 'บันทึกแล้ว');
-    await reload();
+    pending.current++;
+    try {
+      await mutate(cfg, action, payload);
+      pending.current--;
+      if (action === 'add' && pending.current === 0) reload(); // เอา key จริงจาก Sheet
+    } catch (ex) {
+      pending.current--;
+      setData(before);
+      setErr('บันทึกไม่สำเร็จ: ' + (ex.message || 'ลองใหม่อีกครั้ง'));
+    }
   };
 
   return (
