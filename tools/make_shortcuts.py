@@ -101,7 +101,18 @@ def main():
     pick_actions += post_slip_actions(url, token, out(pick_uuid, 'Photos'), notify=True)
     pick = workflow(pick_actions, share_sheet=False, color=4271458815, glyph=59511)
 
-    for name, wf in (('ส่งสลิป', share), ('บันทึกสลิปล่าสุด', latest), ('นำเข้าสลิปเก่า', pick)):
+    # ดึงสลิป: แตะจากหน้าจอโฮม → อ่าน 20 รูปล่าสุดอัตโนมัติ (ไม่ต้องเลือกรูป)
+    pull_uuid = uid()
+    pull_actions = [action('is.workflow.actions.getlatestphotos', UUID=pull_uuid, WFGetLatestPhotoCount=20,
+                           WFGetLatestPhotosActionIncludeScreenshots=True)]
+    pull_actions += post_slip_actions(url, token, out(pull_uuid, 'Latest Photos'), notify=False)
+    pull_actions.append(action('is.workflow.actions.notification',
+                               WFNotificationActionTitle='เงินไปไหน',
+                               WFNotificationActionBody=text('ดึงสลิปเสร็จแล้ว เปิดแอปเพื่อดูรายการ'),
+                               WFNotificationActionSound=False))
+    pull = workflow(pull_actions, share_sheet=False, color=4292093695, glyph=59511)
+
+    for name, wf in (('ส่งสลิป', share), ('บันทึกสลิปล่าสุด', latest), ('นำเข้าสลิปเก่า', pick), ('ดึงสลิป', pull)):
         with open(os.path.join(out_dir, f'{name}.unsigned.shortcut'), 'wb') as f:
             plistlib.dump(wf, f, fmt=plistlib.FMT_BINARY)
         print(os.path.join(out_dir, f'{name}.unsigned.shortcut'))
