@@ -66,7 +66,7 @@ function setup() {
 
   Logger.log('Spreadsheet: ' + ss.getUrl());
   Logger.log('API_TOKEN (ใส่ใน iOS Shortcut): ' + props.getProperty('API_TOKEN'));
-  Logger.log('ถ้าอยากให้ตรวจจับการโอนเข้าบัญชีตัวเอง ให้ตั้ง Script Property OWNER_NAMES เช่น "พีรวุฒิ,PEERAWUT"');
+  Logger.log('ถ้าอยากให้ตรวจจับการโอนเข้าบัญชีตัวเอง ให้ตั้ง Script Property OWNER_NAMES เช่น "สมชาย ใจดี,SOMCHAI JAIDEE"');
 }
 
 function ensureSheet_(ss, name, headers) {

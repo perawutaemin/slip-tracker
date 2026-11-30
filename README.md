@@ -42,7 +42,7 @@ npx clasp open                     # เปิด editor
 ใน editor:
 1. เลือกฟังก์ชัน `setup` → **Run** → อนุญาตสิทธิ์ → ดู **Execution log** จะได้ลิงก์ Spreadsheet และ `API_TOKEN`
 2. **Deploy → New deployment → Web app** · Execute as: *Me* · Who has access: *Anyone* → คัดลอก **Web App URL** และ **Deployment ID**
-3. (ทางเลือก) Project Settings → Script Properties → เพิ่ม `OWNER_NAMES` = ชื่อคุณ (คั่นด้วย `,`) เพื่อให้การโอนเข้าบัญชีตัวเองไม่ถูกนับเป็นรายจ่าย
+3. (ทางเลือก) Project Settings → Script Properties → เพิ่ม `OWNER_NAMES` = ชื่อ-นามสกุลของคุณตามที่ขึ้นในสลิป (คั่นด้วย `,`) เพื่อให้การโอนเข้าบัญชีตัวเองไม่ถูกนับเป็นรายจ่าย
 
 > "Anyone" คือใครก็เรียก URL ได้ แต่ถ้าไม่มี `API_TOKEN` จะถูกปฏิเสธ — อย่าแชร์ token
 
