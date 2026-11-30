@@ -31,9 +31,10 @@ var SELF_TRANSFER_RE = /(เติมเงิน(?:เข้า)?\s*(?:true\s*m
 
 function detectSource_(text, hint) {
   if (hint && SOURCES[hint]) return SOURCES[hint];
-  if (/true\s*money|ทรูมันนี่/i.test(text)) return SOURCES.tmn;
-  if (/krungthai|กรุงไทย/i.test(text)) return SOURCES.ktb;
+  // ธนาคารก่อน TrueMoney: สลิปธนาคารที่โอนเข้า TrueMoney มีคำว่า TrueMoney อยู่ด้วย
+  if (/\bmKTB\d/.test(text) || /krungthai|กรุงไทย/i.test(text)) return SOURCES.ktb;
   if (/bangkok\s*bank|bualuang|บัวหลวง|ธนาคารกรุงเทพ/i.test(text)) return SOURCES.bbl;
+  if (/true\s*money|ทรูมันนี่/i.test(text)) return SOURCES.tmn;
   return 'ไม่ทราบ';
 }
 
@@ -169,6 +170,12 @@ function parseCounterparty_(lines) {
   return '';
 }
 
+// ผู้รับเป็นวอลเล็ทของตัวเอง (เติมเงิน TrueMoney จากธนาคาร)
+var TOPUP_RE = /^(ทรูมันนี่|true\s*money|truemoney)/i;
+function isTopUp_(counterparty) {
+  return TOPUP_RE.test(String(counterparty || '').trim());
+}
+
 // ---- ผู้รับเป็นเจ้าของบัญชีเอง (โอนย้ายเงินระหว่างบัญชีตัวเอง) ----
 var TITLE_RE = /^(นาย|นางสาว|น\.ส\.|นาง|ด\.ช\.|ด\.ญ\.|mr\.?|mrs\.?|ms\.?|miss)\s*/i;
 
@@ -236,7 +243,7 @@ function parseSlip(text, opts) {
   var counterparty = parseCounterparty_(lines);
 
   var type = INCOME_RE.test(joined) ? 'รายรับ' : 'รายจ่าย';
-  var isSelf = SELF_TRANSFER_RE.test(joined) || isOwner_(counterparty, opts.ownerNames);
+  var isSelf = SELF_TRANSFER_RE.test(joined) || isOwner_(counterparty, opts.ownerNames) || isTopUp_(counterparty);
   if (isSelf) type = 'โอนระหว่างบัญชี';
 
   var missing = [];
@@ -252,7 +259,8 @@ function parseSlip(text, opts) {
     amount: amount,
     counterparty: counterparty,
     category: isSelf ? 'โอนระหว่างบัญชี' : categorize_(counterparty, joined, opts.rules),
-    account: detectSource_(joined, opts.source),
+    // ตัดชื่อผู้รับออกก่อนเดาบัญชี (เช่น กรุงไทย → ผู้รับ "ทรูมันนี่" ต้องเป็นบัญชีกรุงไทย ไม่ใช่ TrueMoney)
+    account: detectSource_(counterparty ? joined.split(counterparty).join(' ') : joined, opts.source),
     ref: ref
   };
 }

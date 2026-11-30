@@ -365,22 +365,30 @@ function ingestBatch_(text, source, onlyYm) {
     unparsed: tally.unparsed, ignored: tally.ignored, old: tally.old, message: msg };
 }
 
-/** รายการเดิมที่โอนให้ชื่อเจ้าของ → โอนระหว่างบัญชี */
+/** รายการเดิมที่โอนให้ตัวเอง / เติม TrueMoney → โอนระหว่างบัญชี (และแก้บัญชีต้นทางที่เดาผิด) */
 function reclassifyOwners_() {
   var owners = String(PropertiesService.getScriptProperties().getProperty('OWNER_NAMES') || '').split(',');
   var sh = openSs_().getSheetByName(SHEETS.TX);
   var last = sh.getLastRow();
-  if (last < 2) return { ok: true, changed: 0 };
-  var rng = sh.getRange(2, 3, last - 1, 4); // C..F: ประเภท, จำนวน, คู่รายการ, หมวด
+  if (last < 2) return { ok: true, changed: 0, accountFixed: 0 };
+  var rng = sh.getRange(2, 1, last - 1, 11); // A..K
   var vals = rng.getValues();
-  var n = 0;
+  var n = 0, fixed = 0;
   vals.forEach(function (r) {
-    if (r[0] !== 'โอนระหว่างบัญชี' && isOwner_(String(r[2]), owners)) {
-      r[0] = 'โอนระหว่างบัญชี'; r[3] = 'โอนระหว่างบัญชี'; n++;
+    var cp = String(r[4]);
+    var topup = isTopUp_(cp);
+    if (r[2] !== 'โอนระหว่างบัญชี' && (topup || isOwner_(cp, owners))) {
+      r[2] = 'โอนระหว่างบัญชี'; r[5] = 'โอนระหว่างบัญชี'; n++;
+    }
+    if (topup && r[6] === 'TrueMoney') {
+      var src = detectSource_(String(r[10]).split(cp).join(' ') + ' ' + String(r[7]), '');
+      if (src !== 'TrueMoney' && src !== 'ไม่ทราบ') { r[6] = src; fixed++; }
     }
   });
-  if (n) rng.setValues(vals);
-  return { ok: true, changed: n };
+  if (n || fixed) {
+    sh.getRange(2, 3, last - 1, 5).setValues(vals.map(function (r) { return [r[2], r[3], r[4], r[5], r[6]]; }));
+  }
+  return { ok: true, changed: n, accountFixed: fixed };
 }
 
 /** เปลี่ยนชื่อหมวดของทุกรายการ เช่น ไม่ระบุ → อื่นๆ */
