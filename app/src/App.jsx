@@ -552,12 +552,62 @@ function WalletsTab({ model, cfg, onLogout, onEdit, onPick }) {
       </section>
       <button className="btn ghost wide" onClick={() => onEdit({ name: '', balance: '', net: 0, isNew: true })}>＋ เพิ่มบัญชี / กระเป๋าเงิน</button>
 
+      <ShortcutsCard cfg={cfg} />
+
       <section className="card settings">
         <h2>ตั้งค่า</h2>
         <p className="muted small">{cfg.demo ? 'กำลังใช้ข้อมูลตัวอย่าง' : 'เชื่อมต่อกับ Google Sheet แล้ว'}</p>
         <button className="btn ghost danger-text" onClick={onLogout}>{cfg.demo ? 'ออกจากโหมดตัวอย่าง' : 'ตั้งค่าการเชื่อมต่อใหม่'}</button>
       </section>
     </>
+  );
+}
+
+// ================= ติดตั้ง iOS Shortcuts =================
+const SHORTCUTS = [
+  { name: 'ดึงสลิป', desc: 'แตะจากหน้าจอโฮม → อ่าน 20 รูปล่าสุดแล้วบันทึกให้เอง', star: true },
+  { name: 'นำเข้าสลิปเก่า', desc: 'เลือกสลิปย้อนหลังทีละหลายใบ (ทำครั้งแรกครั้งเดียว)' },
+  { name: 'บันทึกสลิปล่าสุด', desc: 'ใช้กับ Automation “เมื่อปิดแอปธนาคาร” ให้ทำงานเอง' },
+  { name: 'ส่งสลิป', desc: 'ส่งสลิปผ่านปุ่มแชร์ในแอปรูปภาพ' }
+];
+
+function ShortcutsCard({ cfg }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(cfg.token);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch { /* ignore */ }
+  };
+  return (
+    <section className="card">
+      <h2>ติดตั้ง Shortcut บน iPhone</h2>
+      <ol className="steps">
+        <li>
+          กดคัดลอก Token ก่อน
+          {cfg.demo
+            ? <span className="muted small"> (เชื่อมต่อ Google Sheet ก่อนจึงจะมี Token)</span>
+            : <button className="btn primary small-btn" onClick={copy}>{copied ? '✓ คัดลอกแล้ว' : 'คัดลอก Token'}</button>}
+        </li>
+        <li>แตะชื่อ Shortcut ด้านล่าง → <b>เพิ่ม Shortcut</b> → วาง Token ในช่องที่ถาม</li>
+      </ol>
+      <ul className="sc-list">
+        {SHORTCUTS.map((s) => (
+          <li key={s.name}>
+            <a className="sc-item" href={`./shortcuts/${encodeURIComponent(s.name)}.shortcut`}>
+              <span className="sc-icon" aria-hidden="true">⚡</span>
+              <span className="tx-main">
+                <span className="tx-name">{s.name}{s.star && <span className="status good"> แนะนำ</span>}</span>
+                <span className="tx-sub">{s.desc}</span>
+              </span>
+              <span className="muted" aria-hidden="true">↓</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">วาง “ดึงสลิป” บนหน้าจอโฮม: แอป Shortcuts → กดค้างที่ ดึงสลิป → แชร์ → เพิ่มไปยังหน้าจอโฮม</p>
+    </section>
   );
 }
 

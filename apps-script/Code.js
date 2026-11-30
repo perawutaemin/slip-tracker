@@ -130,11 +130,20 @@ function doPost(e) {
 /** GET ?token=...&action=list → รายการทั้งหมด + รายชื่อหมวด (ให้แอป React ใช้) */
 function doGet(e) {
   var p = (e && e.parameter) || {};
-  if (p.action !== 'list') return json_({ ok: true, service: 'slip-tracker' });
+  if (p.action !== 'list' && p.action !== 'unparsed') return json_({ ok: true, service: 'slip-tracker' });
   if (!p.token || p.token !== PropertiesService.getScriptProperties().getProperty('API_TOKEN')) {
     return json_({ ok: false, error: 'unauthorized' });
   }
   var ss = openSs_();
+  if (p.action === 'unparsed') {
+    // 20 แถวล่าสุดในแท็บ Unparsed (ไว้ปรับตัวอ่านสลิป)
+    var u = ss.getSheetByName(SHEETS.UNPARSED);
+    var n = u.getLastRow() - 1;
+    var rows = n > 0 ? u.getRange(Math.max(2, n - 18), 1, Math.min(n, 20), 4).getValues() : [];
+    return json_({ ok: true, count: Math.max(0, n), rows: rows.map(function (r) {
+      return { at: fmtCell_(r[0], 'yyyy-MM-dd HH:mm'), source: r[1], missing: r[2], text: String(r[3]) };
+    }) });
+  }
   return json_({
     ok: true,
     transactions: listTx_(ss),

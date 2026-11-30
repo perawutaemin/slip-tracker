@@ -2,7 +2,8 @@
 """
 สร้างไฟล์ iOS Shortcut สำเร็จรูป (ยังไม่เซ็น) — token ไม่ถูกเก็บใน repo
 
-  python3 tools/make_shortcuts.py <WEB_APP_URL> <API_TOKEN> <OUT_DIR>
+  python3 tools/make_shortcuts.py <WEB_APP_URL> <API_TOKEN | --ask> <OUT_DIR>
+  (--ask = เวอร์ชันสาธารณะ ถาม token ตอนเพิ่ม Shortcut)
   shortcuts sign --mode anyone -i <OUT_DIR>/x.unsigned.shortcut -o <OUT_DIR>/x.shortcut
 
 ได้ 2 ไฟล์:
@@ -41,7 +42,7 @@ def action(ident, **params):
     return {'WFWorkflowActionIdentifier': ident, 'WFWorkflowActionParameters': params}
 
 
-def post_slip_actions(url, token, repeat_input, notify):
+def post_slip_actions(url, token_value, repeat_input, notify):
     group = uid()
     ocr = uid()
     post = uid()
@@ -53,7 +54,7 @@ def post_slip_actions(url, token, repeat_input, notify):
         action('is.workflow.actions.downloadurl', UUID=post, WFURL=url, WFHTTPMethod='POST', WFHTTPBodyType='JSON',
                ShowHeaders=False,
                WFJSONValues={'Value': {'WFDictionaryFieldValueItems': [
-                   {'WFItemType': 0, 'WFKey': text('token'), 'WFValue': text(token)},
+                   {'WFItemType': 0, 'WFKey': text('token'), 'WFValue': token_value},
                    {'WFItemType': 0, 'WFKey': text('text'), 'WFValue': text_var(out(ocr, 'Text from Image'))},
                ]}, 'WFSerializationType': 'WFDictionaryFieldValue'}),
         action('is.workflow.actions.repeat.each', UUID=end, GroupingIdentifier=group, WFControlFlowMode=2),
@@ -63,13 +64,13 @@ def post_slip_actions(url, token, repeat_input, notify):
     return acts
 
 
-def workflow(actions, share_sheet, color, glyph):
+def workflow(actions, share_sheet, color, glyph, questions=()):
     wf = {
         'WFWorkflowClientVersion': '2302.0.4',
         'WFWorkflowMinimumClientVersion': 900,
         'WFWorkflowMinimumClientVersionString': '900',
         'WFWorkflowIcon': {'WFWorkflowIconStartColor': color, 'WFWorkflowIconGlyphNumber': glyph},
-        'WFWorkflowImportQuestions': [],
+        'WFWorkflowImportQuestions': list(questions),
         'WFWorkflowOutputContentItemClasses': [],
         'WFWorkflowActions': actions,
         'WFWorkflowTypes': ['ActionExtension'] if share_sheet else [],
@@ -80,42 +81,59 @@ def workflow(actions, share_sheet, color, glyph):
     return wf
 
 
+def build(url, token):
+    """token=None → เวอร์ชันสาธารณะ: ถาม token ตอนเพิ่ม Shortcut (ไม่มีความลับในไฟล์)"""
+    def prefix():
+        if token is not None:
+            return [], text(token), []
+        tid = uid()
+        acts = [action('is.workflow.actions.gettext', UUID=tid, WFTextActionText='')]
+        q = [{'ActionIndex': 0, 'Category': 'Parameter', 'DefaultValue': '', 'ParameterKey': 'WFTextActionText',
+              'Text': 'วาง API Token ของคุณ (จาก setup() ใน Apps Script)'}]
+        return acts, text_var(out(tid, 'Text')), q
+
+    out_wfs = {}
+
+    acts, tok, q = prefix()
+    acts += post_slip_actions(url, tok, {'Type': 'ExtensionInput'}, notify=True)
+    out_wfs['ส่งสลิป'] = workflow(acts, True, 4282601983, 59511, q)
+
+    acts, tok, q = prefix()
+    lid = uid()
+    acts += [action('is.workflow.actions.getlatestphotos', UUID=lid, WFGetLatestPhotoCount=3,
+                    WFGetLatestPhotosActionIncludeScreenshots=True)]
+    acts += post_slip_actions(url, tok, out(lid, 'Latest Photos'), notify=False)
+    out_wfs['บันทึกสลิปล่าสุด'] = workflow(acts, False, 463140863, 59511, q)
+
+    acts, tok, q = prefix()
+    pid = uid()
+    acts += [action('is.workflow.actions.selectphoto', UUID=pid, WFSelectMultiplePhotos=True)]
+    acts += post_slip_actions(url, tok, out(pid, 'Photos'), notify=True)
+    out_wfs['นำเข้าสลิปเก่า'] = workflow(acts, False, 4271458815, 59511, q)
+
+    acts, tok, q = prefix()
+    gid = uid()
+    acts += [action('is.workflow.actions.getlatestphotos', UUID=gid, WFGetLatestPhotoCount=20,
+                    WFGetLatestPhotosActionIncludeScreenshots=True)]
+    acts += post_slip_actions(url, tok, out(gid, 'Latest Photos'), notify=False)
+    acts.append(action('is.workflow.actions.notification', WFNotificationActionTitle='เงินไปไหน',
+                       WFNotificationActionBody=text('ดึงสลิปเสร็จแล้ว เปิดแอปเพื่อดูรายการ'),
+                       WFNotificationActionSound=False))
+    out_wfs['ดึงสลิป'] = workflow(acts, False, 4292093695, 59511, q)
+    return out_wfs
+
+
 def main():
+    # python3 make_shortcuts.py <URL> <TOKEN|--ask> <OUT_DIR>
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     url, token, out_dir = sys.argv[1:]
     os.makedirs(out_dir, exist_ok=True)
-
-    share = workflow(post_slip_actions(url, token, {'Type': 'ExtensionInput'}, notify=True),
-                     share_sheet=True, color=4282601983, glyph=59511)
-
-    latest_uuid = uid()
-    latest_actions = [action('is.workflow.actions.getlatestphotos', UUID=latest_uuid, WFGetLatestPhotoCount=3,
-                             WFGetLatestPhotosActionIncludeScreenshots=True)]
-    latest_actions += post_slip_actions(url, token, out(latest_uuid, 'Latest Photos'), notify=False)
-    latest = workflow(latest_actions, share_sheet=False, color=463140863, glyph=59511)
-
-    # นำเข้าสลิปเก่า: เลือกหลายรูปจากคลังภาพ (เลือกจากอัลบั้มของแอปธนาคารได้)
-    pick_uuid = uid()
-    pick_actions = [action('is.workflow.actions.selectphoto', UUID=pick_uuid, WFSelectMultiplePhotos=True)]
-    pick_actions += post_slip_actions(url, token, out(pick_uuid, 'Photos'), notify=True)
-    pick = workflow(pick_actions, share_sheet=False, color=4271458815, glyph=59511)
-
-    # ดึงสลิป: แตะจากหน้าจอโฮม → อ่าน 20 รูปล่าสุดอัตโนมัติ (ไม่ต้องเลือกรูป)
-    pull_uuid = uid()
-    pull_actions = [action('is.workflow.actions.getlatestphotos', UUID=pull_uuid, WFGetLatestPhotoCount=20,
-                           WFGetLatestPhotosActionIncludeScreenshots=True)]
-    pull_actions += post_slip_actions(url, token, out(pull_uuid, 'Latest Photos'), notify=False)
-    pull_actions.append(action('is.workflow.actions.notification',
-                               WFNotificationActionTitle='เงินไปไหน',
-                               WFNotificationActionBody=text('ดึงสลิปเสร็จแล้ว เปิดแอปเพื่อดูรายการ'),
-                               WFNotificationActionSound=False))
-    pull = workflow(pull_actions, share_sheet=False, color=4292093695, glyph=59511)
-
-    for name, wf in (('ส่งสลิป', share), ('บันทึกสลิปล่าสุด', latest), ('นำเข้าสลิปเก่า', pick), ('ดึงสลิป', pull)):
-        with open(os.path.join(out_dir, f'{name}.unsigned.shortcut'), 'wb') as f:
+    for name, wf in build(url, None if token == '--ask' else token).items():
+        path = os.path.join(out_dir, f'{name}.unsigned.shortcut')
+        with open(path, 'wb') as f:
             plistlib.dump(wf, f, fmt=plistlib.FMT_BINARY)
-        print(os.path.join(out_dir, f'{name}.unsigned.shortcut'))
+        print(path)
 
 
 if __name__ == '__main__':
