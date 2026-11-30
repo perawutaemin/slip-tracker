@@ -342,8 +342,11 @@ var BATCH_SEP = '###SLIP###';
 function ingestBatch_(text, source, onlyYm) {
   var parts = String(text).split(BATCH_SEP).map(function (t) { return t.trim(); }).filter(Boolean);
   var tally = { saved: 0, duplicate: 0, unparsed: 0, ignored: 0, old: 0 };
+  var ctx = null;
   parts.forEach(function (t) {
-    var r = ingest_(t, source, false, onlyYm);
+    if (!/\d[\d,]*\.\d{2}/.test(t)) { tally.ignored++; return; } // รูปทั่วไป: ข้ามเร็ว
+    ctx = ctx || ingestCtx_();
+    var r = ingest_(t, source, false, onlyYm, ctx);
     if (tally[r.status] !== undefined) tally[r.status]++;
   });
   var msg = tally.saved > 0 ? 'บันทึกใหม่ ' + tally.saved + ' รายการ' : 'ไม่มีสลิปใหม่';
@@ -389,48 +392,59 @@ function reprocessUnparsed_() {
   return result;
 }
 
-function ingest_(text, source, skipUnparsed, onlyYm) {
+/** โหลดของที่ต้องใช้ครั้งเดียว (ใช้ซ้ำได้ทั้ง batch) */
+function ingestCtx_() {
   var props = PropertiesService.getScriptProperties();
   var ss = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
-  var rules = readRules_(ss);
-  var owners = String(props.getProperty('OWNER_NAMES') || '').split(',').map(function (s) { return s.trim(); });
+  var tx = ss.getSheetByName(SHEETS.TX);
+  var last = tx.getLastRow();
+  return {
+    ss: ss,
+    tx: tx,
+    rules: readRules_(ss),
+    owners: String(props.getProperty('OWNER_NAMES') || '').split(',').map(function (x) { return x.trim(); }),
+    rows: last >= 2 ? tx.getRange(2, 1, last - 1, KEY_COL).getValues() : null // โหลดเมื่อจำเป็น
+  };
+}
 
-  var r = parseSlip(text, { source: source, rules: rules, ownerNames: owners });
+function ingest_(text, source, skipUnparsed, onlyYm, ctx) {
+  // ตรวจเร็วก่อน: ข้อความที่ไม่มีตัวเลขเงินเลย ไม่ต้องแตะ Sheet
+  if (!/\d[\d,]*\.\d{2}/.test(text)) return { ok: false, status: 'ignored', reason: 'no amount' };
+  ctx = ctx || ingestCtx_();
+
+  var r = parseSlip(text, { source: source, rules: ctx.rules, ownerNames: ctx.owners });
 
   if (!r.ok) {
-    // รูปที่ไม่น่าใช่สลิปเลย (รูปทั่วไป) → ข้าม ไม่เก็บข้อความ
     // ต้องมีทั้ง "ตัวเลขเงิน" และ "คำของสลิป" ถึงจะเก็บไว้ตรวจ (กันภาพหน้าจออีเมล/แชท/QR รับเงิน)
     var slipish = /\d[\d,]*\.\d{2}\s*(บาท|THB)|฿\s*\d/.test(text) &&
       /สำเร็จ|รหัสอ้างอิง|เลขที่รายการ|ค่าธรรมเนียม|successful|reference/i.test(text);
     if (!slipish) return { ok: false, status: 'ignored', reason: 'not a slip' };
-    if (!skipUnparsed) ss.getSheetByName(SHEETS.UNPARSED).appendRow([new Date(), source, r.missing.join(','), text]);
+    if (!skipUnparsed) ctx.ss.getSheetByName(SHEETS.UNPARSED).appendRow([new Date(), source, r.missing.join(','), text]);
     return { ok: false, status: 'unparsed', missing: r.missing };
   }
 
   if (onlyYm && r.date.slice(0, 7) !== onlyYm) return { ok: true, status: 'old', date: r.date };
 
   var key = r.ref ? r.account + '|' + r.ref : [r.account, r.date, r.time, r.amount].join('|');
-  var tx = ss.getSheetByName(SHEETS.TX);
-  var last = tx.getLastRow();
-  if (last >= 2) {
-    // กันซ้ำ: (1) key เดียวกัน (2) วัน+เวลา(นาที)+ยอด+บัญชี ตรงกัน — กรณี OCR อ่านเลขอ้างอิงต่างกัน
-    var rows = tx.getRange(2, 1, last - 1, KEY_COL).getValues();
-    var hm = String(r.time || '').slice(0, 5);
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i];
-      if (String(row[KEY_COL - 1]) === key) return { ok: true, status: 'duplicate', key: key };
-      if (hm && Number(row[3]) === Number(r.amount) && String(row[6]) === r.account &&
-          fmtCell_(row[0], 'yyyy-MM-dd') === r.date && fmtCell_(row[1], 'HH:mm').slice(0, 5) === hm) {
-        return { ok: true, status: 'duplicate', key: String(row[KEY_COL - 1]) };
-      }
+  var rows = ctx.rows || [];
+  // กันซ้ำ: (1) key เดียวกัน (2) วัน+เวลา(นาที)+ยอด+บัญชี ตรงกัน — กรณี OCR อ่านเลขอ้างอิงต่างกัน
+  var hm = String(r.time || '').slice(0, 5);
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (String(row[KEY_COL - 1]) === key) return { ok: true, status: 'duplicate', key: key };
+    if (hm && Number(row[3]) === Number(r.amount) && String(row[6]) === r.account &&
+        fmtCell_(row[0], 'yyyy-MM-dd') === r.date && fmtCell_(row[1], 'HH:mm').slice(0, 5) === hm) {
+      return { ok: true, status: 'duplicate', key: String(row[KEY_COL - 1]) };
     }
   }
 
   var p = r.date.split('-');
-  tx.appendRow([
+  var newRow = [
     new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])),
     r.time, r.type, r.amount, r.counterparty, r.category, r.account, r.ref, key, new Date(), text
-  ]);
+  ];
+  ctx.tx.appendRow(newRow);
+  ctx.rows = rows.concat([newRow.slice(0, KEY_COL)]); // สลิปซ้ำใน batch เดียวกันก็จับได้
   return { ok: true, status: 'saved', type: r.type, amount: r.amount, category: r.category, date: r.date };
 }
 
