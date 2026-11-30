@@ -67,6 +67,21 @@ function setup() {
   Logger.log('Spreadsheet: ' + ss.getUrl());
   Logger.log('API_TOKEN (ใส่ใน iOS Shortcut): ' + props.getProperty('API_TOKEN'));
   Logger.log('ถ้าอยากให้ตรวจจับการโอนเข้าบัญชีตัวเอง ให้ตั้ง Script Property OWNER_NAMES เช่น "สมชาย ใจดี,SOMCHAI JAIDEE"');
+  appLink();
+}
+
+var APP_URL = 'https://perawutaemin.github.io/slip-tracker/';
+
+/** พิมพ์ลิงก์เชื่อมต่อแอปแบบแตะครั้งเดียว (ส่งลิงก์นี้เข้า iPhone แล้วเปิดใน Safari) */
+function appLink() {
+  var props = PropertiesService.getScriptProperties();
+  var url = props.getProperty('WEBAPP_URL') || ScriptApp.getService().getUrl() || '';
+  if (!/\/exec$/.test(url)) {
+    Logger.log('ยังไม่รู้ Web App URL — ตั้ง Script Property WEBAPP_URL เป็น URL ที่ลงท้าย /exec แล้วรัน appLink() อีกครั้ง');
+    return;
+  }
+  Logger.log('ลิงก์เชื่อมต่อแอป (อย่าแชร์ให้คนอื่น): ' + APP_URL + '#url=' + encodeURIComponent(url) +
+    '&token=' + encodeURIComponent(props.getProperty('API_TOKEN')));
 }
 
 function ensureSheet_(ss, name, headers) {
