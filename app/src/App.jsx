@@ -43,7 +43,13 @@ function Setup({ onDone }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    const c = { url: url.trim(), token: token.trim() };
+    let c = { url: url.trim(), token: token.trim() };
+    // วาง "ลิงก์เชื่อมต่อแอป" ทั้งลิงก์ลงช่องแรกได้เลย
+    const hashAt = c.url.indexOf('#');
+    if (hashAt >= 0) {
+      const p = new URLSearchParams(c.url.slice(hashAt + 1));
+      if (p.get('url') && p.get('token')) c = { url: p.get('url'), token: p.get('token') };
+    }
     if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(c.url)) {
       setErr('URL ต้องเป็น https://script.google.com/macros/s/…/exec');
       return;
@@ -66,15 +72,17 @@ function Setup({ onDone }) {
       <h1>เงินไปไหน</h1>
       <p className="muted">บันทึกรายรับรายจ่ายอัตโนมัติจากสลิป เชื่อมกับ Google Sheet ของคุณ</p>
       <div className="tip">
-        <b>วิธีที่ง่ายที่สุด:</b> รัน <code>setup()</code> ใน Apps Script แล้วเปิด “ลิงก์เชื่อมต่อแอป” จาก Execution log บน iPhone — แอปจะตั้งค่าให้เอง
+        <b>วิธีที่ง่ายที่สุด:</b> คัดลอก “ลิงก์เชื่อมต่อแอป” จาก <code>setup()</code> แล้ววางลงช่อง Web App URL ด้านล่าง (ไม่ต้องกรอก Token) แล้วกดเชื่อมต่อ
       </div>
       <form onSubmit={submit} className="form">
-        <label>Web App URL
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://script.google.com/macros/s/…/exec" inputMode="url" autoCapitalize="off" autoCorrect="off" />
+        <label>Web App URL หรือ ลิงก์เชื่อมต่อแอป
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="วางลิงก์ที่นี่" inputMode="url" autoCapitalize="off" autoCorrect="off" />
         </label>
-        <label>API Token
-          <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="xxxxxxxx-xxxx-…" autoCapitalize="off" autoCorrect="off" />
-        </label>
+        {!url.includes('#url=') && (
+          <label>API Token
+            <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="xxxxxxxx-xxxx-…" autoCapitalize="off" autoCorrect="off" />
+          </label>
+        )}
         {err && <p className="error">{err}</p>}
         <button className="btn primary" disabled={busy}>{busy ? 'กำลังเชื่อมต่อ…' : 'เชื่อมต่อ'}</button>
         <button type="button" className="btn ghost" onClick={() => onDone({ demo: true })}>ลองด้วยข้อมูลตัวอย่าง</button>
