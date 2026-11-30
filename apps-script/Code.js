@@ -140,6 +140,12 @@ function handlePost_(e) {
       }
       if (action === 'ingest') return json_(ingest_(text, String(body.source || '').toLowerCase()));
       if (action === 'renameCategory') return json_(renameCategory_(body.from, body.to));
+      if (action === 'reclassifyOwners') return json_(reclassifyOwners_());
+      if (action === 'setOwners') {
+        var names = String(body.names || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).join(',');
+        PropertiesService.getScriptProperties().setProperty('OWNER_NAMES', names);
+        return json_({ ok: true, owners: names });
+      }
       if (action === 'add') return json_(addManual_(body));
       if (action === 'update') return json_(updateTx_(body));
       if (action === 'delete') return json_(deleteTx_(body));
@@ -184,7 +190,8 @@ function doGet(e) {
     transactions: listTx_(ss),
     categories: listCategories_(ss),
     budgets: readKeyValues_(ss, SHEETS.BUDGETS, BUDGET_HEADERS),
-    wallets: readKeyValues_(ss, SHEETS.WALLETS, WALLET_HEADERS)
+    wallets: readKeyValues_(ss, SHEETS.WALLETS, WALLET_HEADERS),
+    owners: String(PropertiesService.getScriptProperties().getProperty('OWNER_NAMES') || '')
   });
   if (payload.length < 95000) cache.put(LIST_CACHE_KEY, payload, 21600); // แคช 6 ชม. (ล้างทุกครั้งที่มีการแก้)
   return ContentService.createTextOutput(payload).setMimeType(ContentService.MimeType.JSON);
@@ -356,6 +363,24 @@ function ingestBatch_(text, source, onlyYm) {
   msg += ' (ตรวจ ' + parts.length + ' รูป)';
   return { ok: true, status: 'batch', total: parts.length, saved: tally.saved, duplicate: tally.duplicate,
     unparsed: tally.unparsed, ignored: tally.ignored, old: tally.old, message: msg };
+}
+
+/** รายการเดิมที่โอนให้ชื่อเจ้าของ → โอนระหว่างบัญชี */
+function reclassifyOwners_() {
+  var owners = String(PropertiesService.getScriptProperties().getProperty('OWNER_NAMES') || '').split(',');
+  var sh = openSs_().getSheetByName(SHEETS.TX);
+  var last = sh.getLastRow();
+  if (last < 2) return { ok: true, changed: 0 };
+  var rng = sh.getRange(2, 3, last - 1, 4); // C..F: ประเภท, จำนวน, คู่รายการ, หมวด
+  var vals = rng.getValues();
+  var n = 0;
+  vals.forEach(function (r) {
+    if (r[0] !== 'โอนระหว่างบัญชี' && isOwner_(String(r[2]), owners)) {
+      r[0] = 'โอนระหว่างบัญชี'; r[3] = 'โอนระหว่างบัญชี'; n++;
+    }
+  });
+  if (n) rng.setValues(vals);
+  return { ok: true, changed: n };
 }
 
 /** เปลี่ยนชื่อหมวดของทุกรายการ เช่น ไม่ระบุ → อื่นๆ */

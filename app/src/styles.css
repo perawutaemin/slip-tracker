@@ -424,3 +424,6 @@ body.no-scroll { overflow: hidden; }
 .ptr .ptr-spin { display: none; }
 .ptr.spinning .ptr-arrow { display: none; }
 .ptr.spinning .ptr-spin { display: block; animation: spin .8s linear infinite; }
+.owner-row { display: flex; gap: 8px; align-items: center; }
+.owner-row input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--page); color: var(--ink); }
+.owner-row .small-btn { margin: 0; padding: 10px 14px; }

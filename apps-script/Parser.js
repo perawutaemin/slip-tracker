@@ -169,6 +169,35 @@ function parseCounterparty_(lines) {
   return '';
 }
 
+// ---- ผู้รับเป็นเจ้าของบัญชีเอง (โอนย้ายเงินระหว่างบัญชีตัวเอง) ----
+var TITLE_RE = /^(นาย|นางสาว|น\.ส\.|นาง|ด\.ช\.|ด\.ญ\.|mr\.?|mrs\.?|ms\.?|miss)\s*/i;
+
+function normName_(s) {
+  return String(s || '').toLowerCase().trim().replace(TITLE_RE, '').replace(/[\s.]/g, '');
+}
+
+/**
+ * ตรงกับชื่อเจ้าของไหม — รองรับคำนำหน้า/ช่องว่างต่างกัน และชื่อที่ธนาคารปิดบางส่วน
+ * เช่น owner "สมชาย ใจดี" ตรงกับ "นาย สมชาย ใจดี", "นายสมชาย ใ***", "สมชาย ใ*"
+ */
+function isOwner_(counterparty, ownerNames) {
+  var cp = String(counterparty || '').trim();
+  if (!cp) return false;
+  var cpNorm = normName_(cp);
+  var cpWords = cp.replace(TITLE_RE, '').split(/\s+/).filter(Boolean);
+  return (ownerNames || []).some(function (owner) {
+    owner = String(owner || '').trim();
+    if (!owner) return false;
+    if (cpNorm.indexOf(normName_(owner)) !== -1) return true;
+    var ow = owner.replace(TITLE_RE, '').split(/\s+/).filter(Boolean);
+    if (ow.length < 2 || cpWords.length < 2) return false;
+    // ชื่อตรง + นามสกุลถูกปิด (ตัวแรกตรง ตามด้วย *)
+    var masked = cpWords[1];
+    return cpWords[0].toLowerCase() === ow[0].toLowerCase() && /\*/.test(masked) &&
+      masked.replace(/\*/g, '').length > 0 && ow[1].toLowerCase().indexOf(masked.replace(/\*/g, '').toLowerCase()) === 0;
+  });
+}
+
 // หมวดพื้นฐานเมื่อไม่ตรงกฎในแท็บ Categories (ดูจากชื่อร้าน/ผู้รับ)
 var BUILTIN_CATEGORIES = [
   [/ข้าว|แกง|ก๋วยเตี๋ยว|อาหาร|ส้มตำ|หมูกระทะ|ชาบู|กาแฟ|coffee|cafe|คาเฟ่|ชานม|เบเกอรี่|ร้านน้ำ/i, 'อาหาร/ของใช้'],
@@ -207,9 +236,7 @@ function parseSlip(text, opts) {
   var counterparty = parseCounterparty_(lines);
 
   var type = INCOME_RE.test(joined) ? 'รายรับ' : 'รายจ่าย';
-  var owners = (opts.ownerNames || []).map(function (n) { return n.toLowerCase(); }).filter(Boolean);
-  var isSelf = SELF_TRANSFER_RE.test(joined) ||
-    (counterparty && owners.some(function (n) { return counterparty.toLowerCase().indexOf(n) !== -1; }));
+  var isSelf = SELF_TRANSFER_RE.test(joined) || isOwner_(counterparty, opts.ownerNames);
   if (isSelf) type = 'โอนระหว่างบัญชี';
 
   var missing = [];

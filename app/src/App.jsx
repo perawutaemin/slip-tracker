@@ -118,6 +118,7 @@ function applyLocal(data, action, p) {
   else if (action === 'update') d.transactions = d.transactions.map((t) => (t.key === p.key ? { ...t, ...p, amount: p.amount !== undefined ? Number(p.amount) : t.amount } : t));
   else if (action === 'delete') d.transactions = d.transactions.filter((t) => t.key !== p.key);
   else if (action === 'setBudget') { if (p.amount === null) delete d.budgets[p.category]; else d.budgets[p.category] = Number(p.amount); }
+  else if (action === 'setOwners') d.owners = p.names;
   else if (action === 'setWallet') { if (p.opening === null) delete d.wallets[p.name]; else d.wallets[p.name] = Number(p.opening); }
   return d;
 }
@@ -286,7 +287,7 @@ function Main({ cfg, onLogout }) {
         <BudgetTab model={model} onEdit={(b) => setSheet({ kind: 'budget', ...b })} />
       )}
       {data && tab === 'wallets' && (
-        <WalletsTab model={model} cfg={cfg} onLogout={onLogout}
+        <WalletsTab model={model} cfg={cfg} onLogout={onLogout} onSaveOwners={(names) => save('setOwners', { names })}
           onEdit={(w) => setSheet({ kind: 'wallet', ...w })}
           onPick={(w) => { setWallet(w); setTab('tx'); }} />
       )}
@@ -350,7 +351,8 @@ function buildModel(data) {
     walletNames: wallets.map((w) => w.name),
     total: wallets.reduce((s, w) => s + w.balance, 0),
     categories: data?.categories || [],
-    budgets: data?.budgets || {}
+    budgets: data?.budgets || {},
+    owners: data?.owners || ''
   };
 }
 
@@ -708,7 +710,7 @@ function BudgetCard({ name, total, budget, spent, daysLeft, big, onClick }) {
 }
 
 // ================= แท็บ: บัญชี =================
-function WalletsTab({ model, cfg, onLogout, onEdit, onPick }) {
+function WalletsTab({ model, cfg, onLogout, onEdit, onPick, onSaveOwners }) {
   return (
     <>
       <header className="page-head"><h1>บัญชีของฉัน</h1></header>
@@ -735,6 +737,8 @@ function WalletsTab({ model, cfg, onLogout, onEdit, onPick }) {
       </section>
       <button className="btn ghost wide with-icon" onClick={() => onEdit({ name: '', balance: '', net: 0, isNew: true })}><Plus size={18} /> เพิ่มบัญชี / กระเป๋าเงิน</button>
 
+      <OwnerCard owners={model.owners} onSave={(names) => onSaveOwners(names)} demo={cfg.demo} />
+
       <ShortcutsCard cfg={cfg} />
 
       <section className="card settings">
@@ -743,6 +747,23 @@ function WalletsTab({ model, cfg, onLogout, onEdit, onPick }) {
         <button className="btn ghost danger-text" onClick={onLogout}>{cfg.demo ? 'ออกจากโหมดตัวอย่าง' : 'ตั้งค่าการเชื่อมต่อใหม่'}</button>
       </section>
     </>
+  );
+}
+
+// ================= ชื่อเจ้าของ (จับการโอนให้ตัวเอง) =================
+function OwnerCard({ owners, onSave, demo }) {
+  const [v, setV] = useState(owners);
+  useEffect(() => setV(owners), [owners]);
+  const dirty = v.trim() !== String(owners || '').trim();
+  return (
+    <section className="card">
+      <h2>ชื่อของฉัน</h2>
+      <p className="muted small">โอนเงินไปชื่อนี้ = ย้ายเงินระหว่างบัญชีตัวเอง ไม่นับเป็นรายจ่าย (หลายชื่อคั่นด้วย ,)</p>
+      <div className="owner-row">
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder="ชื่อ นามสกุล" disabled={demo} />
+        <button className="btn primary small-btn" disabled={!dirty || demo} onClick={() => onSave(v.trim())}>บันทึก</button>
+      </div>
+    </section>
   );
 }
 
