@@ -294,6 +294,9 @@ function ingest_(text, source) {
   var r = parseSlip(text, { source: source, rules: rules, ownerNames: owners });
 
   if (!r.ok) {
+    // รูปที่ไม่น่าใช่สลิปเลย (รูปทั่วไป) → ข้าม ไม่เก็บข้อความ
+    var slipish = /บาท|THB|฿|โอนเงิน|ชำระ|จ่ายเงิน|รหัสอ้างอิง|เลขที่รายการ|transfer|payment|successful|สำเร็จ/i.test(text);
+    if (!slipish) return { ok: false, status: 'ignored', reason: 'not a slip' };
     ss.getSheetByName(SHEETS.UNPARSED).appendRow([new Date(), source, r.missing.join(','), text]);
     return { ok: false, status: 'unparsed', missing: r.missing };
   }
