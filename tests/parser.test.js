@@ -278,3 +278,46 @@ test('TrueMoney ไม่มีเลขบัญชี → ชื่อบั�
 15/11/2569 12:01`, {});
   assert.equal(r.account, 'TrueMoney');
 });
+
+// ---- รายรับ: คนอื่นโอนเข้าบัญชีเรา (ชื่อสมมติ) ----
+const incomingSlip = (from, toAcct) => `SCB
+โอนเงินสำเร็จ
+รหัสอ้างอิง 202611301530XYZ
+จาก
+${from}
+ไทยพาณิชย์
+XXX-X-X1234-X
+ไปยัง
+นาย สมชาย ใจดี
+กรุงไทย
+${toAcct}
+จำนวนเงิน
+1,500.00 บาท
+30 พ.ย. 69 15:30`;
+
+test('คนอื่นโอนเข้า → รายรับ, คู่รายการ = ผู้โอน, บัญชี = บัญชีรับของเรา', () => {
+  const r = parseSlip(incomingSlip('นาย มานะ ขยันดี', 'XXX-X-XX391-5'), { ownerNames: ['สมชาย ใจดี'], now: NOW });
+  assert.equal(r.ok, true);
+  assert.equal(r.type, 'รายรับ');
+  assert.equal(r.counterparty, 'นาย มานะ ขยันดี');
+  assert.equal(r.category, 'รายรับอื่นๆ');
+  assert.equal(r.account, 'กรุงไทย 3915');
+  assert.equal(r.amount, 1500);
+});
+
+test('เราโอนจากอีกบัญชีเข้าบัญชีตัวเอง → ยังเป็นโอนระหว่างบัญชี', () => {
+  const r = parseSlip(incomingSlip('นาย สมชาย ใ* **', 'XXX-X-XX391-5'), { ownerNames: ['สมชาย ใจดี'], now: NOW });
+  assert.equal(r.type, 'โอนระหว่างบัญชี');
+});
+
+test('ผู้โอนเป็นเราแต่ OCR อ่านนามสกุลที่ถูกปิดเพี้ยน "(***", "[***", "1***" → ยังเป็นโอนระหว่างบัญชี', () => {
+  for (const masked of ['นายสมชาย (***', 'นาย สมชาย [***', 'นายสมชาย 1***', 'นาย สมชาย ใ* **']) {
+    const r = parseSlip(incomingSlip(masked, 'XXX-X-XX391-5'), { ownerNames: ['สมชาย ใจดี'], now: NOW });
+    assert.equal(r.type, 'โอนระหว่างบัญชี', masked);
+  }
+});
+
+test('ผู้โอนชื่อต้นเหมือนเราแต่นามสกุลขึ้นต้นต่าง ("ร***") → รายรับ', () => {
+  const r = parseSlip(incomingSlip('นาย สมชาย ร***', 'XXX-X-XX391-5'), { ownerNames: ['สมชาย ใจดี'], now: NOW });
+  assert.equal(r.type, 'รายรับ');
+});

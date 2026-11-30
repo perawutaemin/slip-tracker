@@ -386,9 +386,21 @@ function reclassifyOwners_() {
   var rng = sh.getRange(2, 1, last - 1, 11); // A..K
   var vals = rng.getValues();
   var n = 0, fixed = 0;
+  var income = 0;
   vals.forEach(function (r) {
     var cp = String(r[4]);
     var topup = isTopUp_(cp);
+    // อ่านข้อความสลิปเดิมใหม่: โอนเข้าจากคนอื่น = รายรับ, เราโอนให้ตัวเอง = โอนระหว่างบัญชี
+    if (r[10]) {
+      var p = parseSlip(String(r[10]), { ownerNames: owners });
+      var ownerRelated = p.type === 'รายรับ' || (p.type === 'โอนระหว่างบัญชี' && r[2] === 'รายรับ');
+      if (ownerRelated && r[2] !== p.type && (isOwner_(cp, owners) || r[2] === 'รายรับ')) {
+        r[2] = p.type; r[4] = p.counterparty; r[5] = p.category; r[6] = p.account || r[6];
+        if (p.type === 'รายรับ') income++;
+        n++;
+        return;
+      }
+    }
     if (r[2] !== 'โอนระหว่างบัญชี' && (topup || isOwner_(cp, owners))) {
       r[2] = 'โอนระหว่างบัญชี'; r[5] = 'โอนระหว่างบัญชี'; n++;
     }
@@ -400,7 +412,7 @@ function reclassifyOwners_() {
   if (n || fixed) {
     sh.getRange(2, 3, last - 1, 5).setValues(vals.map(function (r) { return [r[2], r[3], r[4], r[5], r[6]]; }));
   }
-  return { ok: true, changed: n, accountFixed: fixed };
+  return { ok: true, changed: n, income: income, accountFixed: fixed };
 }
 
 /** รายการเดิมที่บัญชีเป็นแค่ "กรุงไทย" → "กรุงไทย 3915" ตามเลขท้ายบัญชีในข้อความสลิป */

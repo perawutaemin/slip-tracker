@@ -42,8 +42,8 @@ function detectSource_(text, hint) {
 var ACCT_RE = /[xX\d*•]{3}-[xX\d*•]-[xX\d*•]{2}(\d{3})-(\d)/;
 function sourceLast4_(text) {
   var t = String(text || '');
-  var from = t.search(/(^|\n)\s*(จาก|from)\b/i);
-  var to = t.search(/(^|\n)\s*(ไปยัง|ไปที่|to)\b/i);
+  var from = t.search(/(^|\n)\s*(จาก|from)(?=\s|$|[:：])/i);
+  var to = t.search(/(^|\n)\s*(ไปยัง|ไปที่|to)(?=\s|$|[:：])/i);
   var seg = from >= 0 ? t.slice(from, to > from ? to : undefined) : t;
   var m = seg.match(ACCT_RE) || (from >= 0 ? null : t.match(ACCT_RE));
   return m ? m[1] + m[2] : '';
@@ -186,6 +186,33 @@ function parseCounterparty_(lines) {
   return '';
 }
 
+// ชื่อผู้โอน (บรรทัดหลัง "จาก")
+function parseSender_(lines) {
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^(?:จาก|from)\s*[:：]?\s*(.*)$/i);
+    if (!m) continue;
+    if (m[1] && !looksLikeAccount_(m[1])) return m[1].trim();
+    for (var j = i + 1; j < Math.min(i + 3, lines.length); j++) {
+      if (lines[j] && !looksLikeAccount_(lines[j])) return lines[j].trim();
+    }
+  }
+  return '';
+}
+
+// บัญชีผู้รับ (ช่วง "ไปยัง" ... "จำนวนเงิน") — ใช้ตอนเป็นรายรับเข้าบัญชีเรา
+function receiverAccount_(text) {
+  var t = String(text || '');
+  var to = t.search(/(^|\n)\s*(ไปยัง|ไปที่|to)(?=\s|$|[:：])/i);
+  if (to < 0) return '';
+  var rest = t.slice(to);
+  var end = rest.search(/(^|\n)\s*(จำนวนเงิน|จำนวน|amount)/i);
+  var seg = end > 0 ? rest.slice(0, end) : rest;
+  var bank = detectSource_(seg.split('\n').slice(2).join('\n'), '');
+  var m = seg.match(ACCT_RE);
+  if (bank === 'ไม่ทราบ') return '';
+  return withLast4_(bank, m ? m[1] + m[2] : '');
+}
+
 // ผู้รับเป็นวอลเล็ทของตัวเอง (เติมเงิน TrueMoney จากธนาคาร)
 var TOPUP_RE = /^(ทรูมันนี่|true\s*money|truemoney)/i;
 function isTopUp_(counterparty) {
@@ -214,10 +241,12 @@ function isOwner_(counterparty, ownerNames) {
     if (cpNorm.indexOf(normName_(owner)) !== -1) return true;
     var ow = owner.replace(TITLE_RE, '').split(/\s+/).filter(Boolean);
     if (ow.length < 2 || cpWords.length < 2) return false;
-    // ชื่อตรง + นามสกุลถูกปิด (ตัวแรกตรง ตามด้วย *)
+    // ชื่อตรง + นามสกุลถูกปิด เช่น "เ***" — OCR มักอ่านตัวแรกเพี้ยนเป็น "1", "(", "[", "l"
     var masked = cpWords[1];
-    return cpWords[0].toLowerCase() === ow[0].toLowerCase() && /\*/.test(masked) &&
-      masked.replace(/\*/g, '').length > 0 && ow[1].toLowerCase().indexOf(masked.replace(/\*/g, '').toLowerCase()) === 0;
+    if (cpWords[0].toLowerCase() !== ow[0].toLowerCase() || !/\*/.test(masked)) return false;
+    var visible = masked.replace(/\*/g, '').trim();
+    if (!visible || !/^[ก-ฮเแโใไa-z]/i.test(visible)) return true; // อ่านตัวแรกไม่ได้ → ใช้ชื่อต้นอย่างเดียว
+    return ow[1].toLowerCase().indexOf(visible.toLowerCase()) === 0;
   });
 }
 
@@ -258,25 +287,45 @@ function parseSlip(text, opts) {
   var date = parseDate_(joined) || dateFromRef_(ref) || fuzzyDate_(joined, opts.now || new Date());
   var counterparty = parseCounterparty_(lines);
 
-  var type = INCOME_RE.test(joined) ? 'รายรับ' : 'รายจ่าย';
-  var isSelf = SELF_TRANSFER_RE.test(joined) || isOwner_(counterparty, opts.ownerNames) || isTopUp_(counterparty);
-  if (isSelf) type = 'โอนระหว่างบัญชี';
-
   var missing = [];
   if (amount === null) missing.push('amount');
   if (!date) missing.push('date');
 
-  return {
-    ok: missing.length === 0,
-    missing: missing,
-    date: date,
-    time: parseTime_(joined),
+  var type = INCOME_RE.test(joined) ? 'รายรับ' : 'รายจ่าย';
+  var toOwner = isOwner_(counterparty, opts.ownerNames);
+  var sender = parseSender_(lines);
+  // คนอื่นโอนเข้าบัญชีเรา → รายรับ (คู่รายการ = ผู้โอน, บัญชี = บัญชีผู้รับของเรา)
+  var incoming = toOwner && sender && !isOwner_(sender, opts.ownerNames);
+  var isSelf = !incoming && (SELF_TRANSFER_RE.test(joined) || toOwner || isTopUp_(counterparty));
+  if (isSelf) type = 'โอนระหว่างบัญชี';
+  if (incoming) {
+    return finish_({
+      type: 'รายรับ', counterparty: sender, category: 'รายรับอื่นๆ',
+      account: receiverAccount_(joined) || withLast4_(detectSource_(joined, opts.source), '')
+    });
+  }
+
+
+  return finish_({
     type: type,
-    amount: amount,
     counterparty: counterparty,
     category: isSelf ? 'โอนระหว่างบัญชี' : categorize_(counterparty, joined, opts.rules),
     // ตัดชื่อผู้รับออกก่อนเดาบัญชี (เช่น กรุงไทย → ผู้รับ "ทรูมันนี่" ต้องเป็นบัญชีกรุงไทย ไม่ใช่ TrueMoney)
-    account: withLast4_(detectSource_(counterparty ? joined.split(counterparty).join(' ') : joined, opts.source), sourceLast4_(joined)),
-    ref: ref
-  };
+    account: withLast4_(detectSource_(counterparty ? joined.split(counterparty).join(' ') : joined, opts.source), sourceLast4_(joined))
+  });
+
+  function finish_(x) {
+    return {
+      ok: missing.length === 0,
+      missing: missing,
+      date: date,
+      time: parseTime_(joined),
+      type: x.type,
+      amount: amount,
+      counterparty: x.counterparty,
+      category: x.category,
+      account: x.account,
+      ref: ref
+    };
+  }
 }
