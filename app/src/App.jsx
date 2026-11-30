@@ -12,6 +12,7 @@ import {
 } from './format.js';
 
 const TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
+const PROTECTED_CATS = ['อื่นๆ', 'โอนระหว่างบัญชี', 'รายรับอื่นๆ'];
 const TH_DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 const sum = (a) => a.reduce((s, t) => s + t.amount, 0);
 const signed = (t) => (t.type === 'รายรับ' ? t.amount : -t.amount);
@@ -119,6 +120,11 @@ function applyLocal(data, action, p) {
   else if (action === 'delete') d.transactions = d.transactions.filter((t) => t.key !== p.key);
   else if (action === 'setBudget') { if (p.amount === null) delete d.budgets[p.category]; else d.budgets[p.category] = Number(p.amount); }
   else if (action === 'setOwners') d.owners = p.names;
+  else if (action === 'addCategory') d.categories = [...new Set([...(d.categories || []), p.name])];
+  else if (action === 'deleteCategory') {
+    d.categories = (d.categories || []).filter((c) => c !== p.name);
+    d.transactions = d.transactions.map((t) => (t.category === p.name ? { ...t, category: 'อื่นๆ' } : t));
+  }
   else if (action === 'setAlias') { d.aliases = { ...(d.aliases || {}) }; if (p.alias) d.aliases[p.account] = p.alias; else delete d.aliases[p.account]; }
   else if (action === 'setWallet') { if (p.opening === null) delete d.wallets[p.name]; else d.wallets[p.name] = Number(p.opening); }
   return d;
@@ -256,13 +262,13 @@ function Main({ cfg, onLogout }) {
   // บันทึกแบบไม่ต้องรอ: เปลี่ยนหน้าจอก่อน แล้วส่งไป Sheet เบื้องหลัง
   const dataRef = useRef(data);
   dataRef.current = data;
-  const save = async (action, payload) => {
+  const save = async (action, payload, opts = {}) => {
     const before = dataRef.current;
     const next = applyLocal(before, action, payload);
     dataRef.current = next; // กันการบันทึกต่อเนื่อง (เช่น เปลี่ยนชื่อ + ปรับยอด) ทับกัน
     setData(next);
-    setSheet(null);
-    setToast(action === 'delete' ? 'ลบรายการแล้ว' : action === 'add' ? 'บันทึกรายการแล้ว' : 'บันทึกแล้ว');
+    if (!opts.keepSheet) setSheet(null);
+    setToast(opts.toast || (action === 'delete' ? 'ลบรายการแล้ว' : action === 'add' ? 'บันทึกรายการแล้ว' : 'บันทึกแล้ว'));
     pending.current++;
     try {
       await mutate(cfg, action, payload);
@@ -319,7 +325,8 @@ function Main({ cfg, onLogout }) {
       {toast && <div className="toast" role="status"><Check size={16} strokeWidth={3} /> {toast}</div>}
 
       {sheet?.kind === 'tx' && (
-        <TxSheet tx={sheet.tx} model={model} defaultWallet={wallet} onClose={() => setSheet(null)} onSave={save} />
+        <TxSheet tx={sheet.tx} model={model} defaultWallet={wallet} onClose={() => setSheet(null)} onSave={save}
+          onQuiet={(a, p, toast) => save(a, p, { keepSheet: true, toast })} />
       )}
       {sheet?.kind === 'budget' && (
         <BudgetSheet init={sheet} model={model} onClose={() => setSheet(null)} onSave={save} />
@@ -371,25 +378,46 @@ function monthOf(model, ym, wallet) {
 }
 
 // ================= แท็บ: รายการ =================
+// ตัวเลือกเดือนแบบล็อกตำแหน่ง: ‹ เดือน › + แตะชื่อเดือนเพื่อเลือกจากตาราง
 function MonthTabs({ ym, setYm }) {
-  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
   const cur = ymOf(todayISO());
-  const months = Array.from({ length: 12 }, (_, i) => shiftYm(cur, i - 11));
-  useEffect(() => {
-    const el = ref.current?.querySelector('.on');
-    el?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'instant' });
-  }, [ym]);
-  const label = (m) => {
-    if (m === cur) return 'เดือนนี้';
-    if (m === shiftYm(cur, -1)) return 'เดือนที่แล้ว';
-    const [y, mo] = m.split('-').map(Number);
-    return `${TH_MONTHS_SHORT[mo - 1]} ${String(y + 543).slice(2)}`;
-  };
+  const isCur = ym === cur;
+  const [y, m] = ym.split('-').map(Number);
+  const [pickYear, setPickYear] = useState(y);
+  useEffect(() => setPickYear(y), [y, open]);
+  const sub = isCur ? 'เดือนนี้' : ym === shiftYm(cur, -1) ? 'เดือนที่แล้ว' : '';
+  const curY = Number(cur.slice(0, 4));
   return (
-    <div className="month-tabs" ref={ref}>
-      {months.map((m) => (
-        <button key={m} className={m === ym ? 'on' : ''} onClick={() => setYm(m)}>{label(m)}</button>
-      ))}
+    <div className="month-switch">
+      <div className="month-bar">
+        <button className="month-arrow" onClick={() => setYm(shiftYm(ym, -1))} aria-label="เดือนก่อน"><ChevronLeft size={22} /></button>
+        <button className="month-label" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          <b>{TH_MONTHS[m - 1]} {y + 543}</b>
+          <span className="muted tiny">{sub || 'แตะเพื่อเลือกเดือน'}</span>
+        </button>
+        <button className="month-arrow" onClick={() => setYm(shiftYm(ym, 1))} disabled={isCur} aria-label="เดือนถัดไป"><ChevronRight size={22} /></button>
+      </div>
+      {!isCur && <button className="month-today" onClick={() => setYm(cur)}>กลับเดือนนี้</button>}
+      {open && (
+        <div className="month-pop">
+          <div className="month-pop-head">
+            <button className="month-arrow" onClick={() => setPickYear((v) => v - 1)} aria-label="ปีก่อน"><ChevronLeft size={20} /></button>
+            <b>{pickYear + 543}</b>
+            <button className="month-arrow" onClick={() => setPickYear((v) => v + 1)} disabled={pickYear >= curY} aria-label="ปีถัดไป"><ChevronRight size={20} /></button>
+          </div>
+          <div className="month-grid">
+            {TH_MONTHS_SHORT.map((name, idx) => {
+              const v = `${pickYear}-${String(idx + 1).padStart(2, '0')}`;
+              const future = v > cur;
+              return (
+                <button key={v} disabled={future} className={(v === ym ? 'on' : '') + (v === cur ? ' now' : '')}
+                  onClick={() => { setYm(v); setOpen(false); }}>{name}</button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -549,10 +577,10 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
                   <button className="tx" onClick={() => onOpen(t)}>
                     <CatIcon name={t.type === 'โอนระหว่างบัญชี' ? 'โอนระหว่างบัญชี' : t.category} />
                     <span className="tx-main">
-                      <span className="tx-name">{t.counterparty || t.category || 'อื่นๆ'}</span>
+                      <span className="tx-name">{t.counterparty || t.note || t.category || 'อื่นๆ'}</span>
                       <span className="tx-sub">
                         {!wallet && <WalletLogo name={t.account} size={14} />}
-                        {[t.counterparty ? t.category : null, wallet ? null : label(t.account), t.time].filter(Boolean).join(' · ')}
+                        {[t.counterparty ? (t.note ? `${t.category}: ${t.note}` : t.category) : (t.note ? t.category : null), wallet ? null : label(t.account), t.time].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     <span className={'tx-amt ' + (t.type === 'รายรับ' ? 'pos' : t.type === 'รายจ่าย' ? 'neg' : 'muted')}>
@@ -829,7 +857,7 @@ function lastUsedAccount(model) {
   return t?.account || model.walletNames[0];
 }
 
-function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
+function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
   const isNew = !tx;
   const [f, setF] = useState(() => tx
     ? { ...tx, amount: String(tx.amount) }
@@ -840,6 +868,15 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
   const [confirmDel, setConfirmDel] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
   const [customCat, setCustomCat] = useState(null); // null = ปิด, string = กำลังพิมพ์
+  const [manage, setManage] = useState(false);
+  const [confirmCat, setConfirmCat] = useState(null);
+  const addCat = () => {
+    const name = (customCat || '').trim();
+    if (!name) return;
+    setF((prev) => ({ ...prev, category: name }));
+    setCustomCat(null);
+    if (!model.categories.includes(name)) onQuiet('addCategory', { name }, `เพิ่มหมวด ${name} แล้ว`);
+  };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const run = async (action, payload) => {
@@ -853,7 +890,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
     const amount = Number(f.amount);
     if (!(amount > 0)) return setErr('กรอกจำนวนเงิน');
     if (isNew) run('add', { ...f, amount });
-    else run('update', { key: tx.key, type: f.type, amount, counterparty: f.counterparty, category: f.category, account: f.account, date: f.date });
+    else run('update', { key: tx.key, type: f.type, amount, counterparty: f.counterparty, category: f.category, account: f.account, date: f.date, note: f.note || '' });
   };
 
   const incomeCats = ['เงินเดือน', 'รายรับอื่นๆ'];
@@ -879,27 +916,59 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
         <input value={f.amount} onChange={set('amount')} inputMode="decimal" placeholder="0" />
       </label>
 
-      <div className="field-label">หมวดหมู่</div>
-      <div className="cat-grid">
-        {cats.map((c) => (
-          <button type="button" key={c} className={'cat-pick' + (f.category === c ? ' on' : '')} onClick={() => setF({ ...f, category: c })}>
-            <CatIcon name={c} size={36} />
-            <span>{c}</span>
-          </button>
-        ))}
-        <button type="button" className="cat-pick add" onClick={() => setCustomCat(customCat === null ? '' : null)}>
-          <span className="cat-icon" style={{ width: 36, height: 36, color: 'var(--series)', background: 'var(--wash)' }}><Plus size={18} /></span>
-          <span>พิมพ์เอง</span>
+      <div className="field-label row-between">
+        <span>หมวดหมู่</span>
+        <button type="button" className="link small" onClick={() => { setManage((v) => !v); setConfirmCat(null); }}>
+          {manage ? 'เสร็จ' : 'ลบหมวด'}
         </button>
       </div>
-      {customCat !== null && (
-        <div className="owner-row custom-cat">
-          <input value={customCat} onChange={(e) => setCustomCat(e.target.value)} placeholder="ชื่อหมวด เช่น ค่าเทอม, ของขวัญ"
-            enterKeyHint="done"
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (customCat.trim()) { setF({ ...f, category: customCat.trim() }); setCustomCat(null); } } }} />
-          <button type="button" className="btn primary small-btn" disabled={!customCat.trim()}
-            onClick={() => { setF({ ...f, category: customCat.trim() }); setCustomCat(null); }}>ใช้</button>
+      <div className="cat-grid">
+        {cats.map((c) => {
+          const locked = PROTECTED_CATS.includes(c);
+          return (
+            <button type="button" key={c}
+              className={'cat-pick' + (f.category === c && !manage ? ' on' : '') + (manage && !locked ? ' removable' : '') + (manage && locked ? ' locked' : '')}
+              onClick={() => (manage ? !locked && setConfirmCat(c) : setF({ ...f, category: c }))}>
+              <CatIcon name={c} size={36} />
+              <span>{c}</span>
+              {manage && !locked && <span className="cat-x" aria-label={`ลบหมวด ${c}`}><X size={12} strokeWidth={3} /></span>}
+            </button>
+          );
+        })}
+        {!manage && (
+          <button type="button" className="cat-pick add" onClick={() => setCustomCat(customCat === null ? '' : null)}>
+            <span className="cat-icon" style={{ width: 36, height: 36, color: 'var(--series)', background: 'var(--wash)' }}><Plus size={18} /></span>
+            <span>เพิ่มหมวดหมู่</span>
+          </button>
+        )}
+      </div>
+      {confirmCat && (
+        <div className="confirm-bar">
+          <span>ลบหมวด <b>{confirmCat}</b>? {model.tx.filter((t) => t.category === confirmCat).length > 0 &&
+            <>รายการ {model.tx.filter((t) => t.category === confirmCat).length} รายการจะย้ายไป “อื่นๆ”</>}</span>
+          <span className="confirm-actions">
+            <button type="button" className="btn ghost small-btn" onClick={() => setConfirmCat(null)}>ยกเลิก</button>
+            <button type="button" className="btn danger small-btn" onClick={() => {
+              const name = confirmCat;
+              setConfirmCat(null);
+              if (f.category === name) setF({ ...f, category: 'อื่นๆ' });
+              onQuiet('deleteCategory', { name }, `ลบหมวด ${name} แล้ว`);
+            }}>ลบ</button>
+          </span>
         </div>
+      )}
+      {customCat !== null && !manage && (
+        <div className="owner-row custom-cat">
+          <input value={customCat} onChange={(e) => setCustomCat(e.target.value)} placeholder="ชื่อหมวดใหม่ เช่น ค่าเทอม, ของขวัญ"
+            enterKeyHint="done"
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCat(); } }} />
+          <button type="button" className="btn primary small-btn" disabled={!customCat.trim()} onClick={addCat}>เพิ่ม</button>
+        </div>
+      )}
+      {f.category === 'อื่นๆ' && !manage && (
+        <label>อื่นๆ คืออะไร
+          <input value={f.note || ''} onChange={set('note')} placeholder="เช่น ค่าซ่อมรองเท้า, ซื้อของฝาก" />
+        </label>
       )}
       {ranked.length > 8 && (
         <button type="button" className="link more" onClick={() => setShowAllCats((v) => !v)}>

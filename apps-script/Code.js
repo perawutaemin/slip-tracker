@@ -142,6 +142,8 @@ function handlePost_(e) {
       if (action === 'renameCategory') return json_(renameCategory_(body.from, body.to));
       if (action === 'reclassifyOwners') return json_(reclassifyOwners_());
       if (action === 'reassignAccounts') return json_(reassignAccounts_());
+      if (action === 'addCategory') return json_(addCategory_(body.name));
+      if (action === 'deleteCategory') return json_(deleteCategory_(body.name));
       if (action === 'setPromptpay') {
         // {last4: '2244', account: 'กรุงไทย 0406'}  (account ว่าง = ลบ)
         var props3 = PropertiesService.getScriptProperties();
@@ -284,7 +286,8 @@ function listTx_(ss) {
   var sh = ss.getSheetByName(SHEETS.TX);
   var last = sh.getLastRow();
   if (last < 2) return [];
-  return sh.getRange(2, 1, last - 1, 10).getValues()
+  if (!sh.getRange(1, NOTE_COL).getValue()) sh.getRange(1, NOTE_COL).setValue('หมายเหตุ').setFontWeight('bold');
+  return sh.getRange(2, 1, last - 1, NOTE_COL).getValues()
     .filter(function (r) { return r[0] && r[KEY_COL - 1]; })
     .map(function (r) {
       return {
@@ -296,7 +299,8 @@ function listTx_(ss) {
         category: String(r[5] || ''),
         account: String(r[6] || ''),
         ref: String(r[7] || ''),
-        key: String(r[KEY_COL - 1])
+        key: String(r[KEY_COL - 1]),
+        note: String(r[NOTE_COL - 1] || '')
       };
     });
 }
@@ -308,10 +312,43 @@ function listCategories_(ss) {
     var c = String(r[1] || '').trim();
     if (c && !seen[c]) { seen[c] = true; out.push(c); }
   });
-  ['อื่นๆ', 'โอนระหว่างบัญชี', 'เงินเดือน', 'รายรับอื่นๆ'].forEach(function (c) {
+  catSet_('CUSTOM_CATEGORIES').concat(['อื่นๆ', 'โอนระหว่างบัญชี', 'เงินเดือน', 'รายรับอื่นๆ']).forEach(function (c) {
     if (!seen[c]) { seen[c] = true; out.push(c); }
   });
-  return out;
+  var hidden = catSet_('HIDDEN_CATEGORIES');
+  return out.filter(function (c) { return hidden.indexOf(c) < 0; });
+}
+
+var NOTE_COL = 12; // L: หมายเหตุ
+var PROTECTED_CATS = ['อื่นๆ', 'โอนระหว่างบัญชี', 'รายรับอื่นๆ'];
+
+function catSet_(prop) {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(prop) || '[]'); } catch (e) { return []; }
+}
+function saveCatSet_(prop, arr) {
+  PropertiesService.getScriptProperties().setProperty(prop, JSON.stringify(arr));
+}
+
+function addCategory_(name) {
+  name = String(name || '').trim();
+  if (!name) return { ok: false, error: 'missing name' };
+  var custom = catSet_('CUSTOM_CATEGORIES');
+  if (custom.indexOf(name) < 0) custom.push(name);
+  saveCatSet_('CUSTOM_CATEGORIES', custom);
+  saveCatSet_('HIDDEN_CATEGORIES', catSet_('HIDDEN_CATEGORIES').filter(function (c) { return c !== name; }));
+  return { ok: true };
+}
+
+/** ลบหมวด: ซ่อนจากรายการ + ย้ายรายการที่ใช้หมวดนี้ไป "อื่นๆ" */
+function deleteCategory_(name) {
+  name = String(name || '').trim();
+  if (!name || PROTECTED_CATS.indexOf(name) >= 0) return { ok: false, error: 'cannot delete this category' };
+  var hidden = catSet_('HIDDEN_CATEGORIES');
+  if (hidden.indexOf(name) < 0) hidden.push(name);
+  saveCatSet_('HIDDEN_CATEGORIES', hidden);
+  saveCatSet_('CUSTOM_CATEGORIES', catSet_('CUSTOM_CATEGORIES').filter(function (c) { return c !== name; }));
+  var moved = renameCategory_(name, 'อื่นๆ').changed || 0;
+  return { ok: true, moved: moved };
 }
 
 function findRow_(sh, key) {
@@ -335,7 +372,7 @@ function addManual_(b) {
   openSs_().getSheetByName(SHEETS.TX).appendRow([
     new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])),
     String(b.time || ''), type, amount, String(b.counterparty || ''), String(b.category || 'อื่นๆ'),
-    String(b.account || 'เงินสด'), '', key, new Date(), ''
+    String(b.account || 'เงินสด'), '', key, new Date(), '', String(b.note || '')
   ]);
   return { ok: true, status: 'saved', key: key };
 }
@@ -357,6 +394,7 @@ function updateTx_(b) {
   if (b.counterparty !== undefined) sh.getRange(row, 5).setValue(String(b.counterparty));
   if (b.category !== undefined) sh.getRange(row, 6).setValue(String(b.category));
   if (b.account !== undefined) sh.getRange(row, 7).setValue(String(b.account));
+  if (b.note !== undefined) sh.getRange(row, NOTE_COL).setValue(String(b.note));
   if (b.date !== undefined) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date))) return { ok: false, error: 'invalid date' };
     var p = b.date.split('-');
@@ -508,6 +546,7 @@ function ingestCtx_() {
     rules: readRules_(ss),
     owners: String(props.getProperty('OWNER_NAMES') || '').split(',').map(function (x) { return x.trim(); }),
     promptpay: JSON.parse(props.getProperty('PROMPTPAY_MAP') || '{}'),
+    hidden: JSON.parse(props.getProperty('HIDDEN_CATEGORIES') || '[]'),
     rows: last >= 2 ? tx.getRange(2, 1, last - 1, KEY_COL).getValues() : null // โหลดเมื่อจำเป็น
   };
 }
@@ -518,6 +557,7 @@ function ingest_(text, source, skipUnparsed, onlyYm, ctx) {
   ctx = ctx || ingestCtx_();
 
   var r = parseSlip(text, { source: source, rules: ctx.rules, ownerNames: ctx.owners, promptpay: ctx.promptpay });
+  if (ctx.hidden && ctx.hidden.indexOf(r.category) >= 0) r.category = 'อื่นๆ';
 
   if (!r.ok) {
     // ต้องมีทั้ง "ตัวเลขเงิน" และ "คำของสลิป" ถึงจะเก็บไว้ตรวจ (กันภาพหน้าจออีเมล/แชท/QR รับเงิน)
