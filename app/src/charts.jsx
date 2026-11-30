@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { baht, bahtShort, TH_MONTHS_SHORT } from './format.js';
-import { catMeta, walletMeta } from './categories.js';
+import { catMeta } from './categories.js';
 
-export function CatIcon({ name, size = 40, wallet = false }) {
-  const m = wallet ? walletMeta(name) : catMeta(name);
+export function CatIcon({ name, size = 40 }) {
+  const { Icon, color } = catMeta(name);
   return (
-    <span
-      className="cat-icon"
-      aria-hidden="true"
-      style={{ width: size, height: size, fontSize: size * 0.5, background: `color-mix(in srgb, ${m.color} 18%, transparent)` }}
-    >
-      {m.icon}
+    <span className="cat-icon" aria-hidden="true"
+      style={{ width: size, height: size, color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}>
+      <Icon size={Math.round(size * 0.5)} strokeWidth={2} />
     </span>
   );
 }

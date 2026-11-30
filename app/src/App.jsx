@@ -4,6 +4,10 @@ import { CatIcon, CategoryBars, DailyChart } from './charts.jsx';
 import { WalletLogo } from './logos.jsx';
 import { summarize, uploadSlips } from './upload.js';
 import {
+  ArrowDown, Camera, ChartColumn, Check, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, Globe, OctagonX,
+  Pencil, Plus, Receipt, RefreshCw, Search, Target, Trash2, TriangleAlert, Wallet, X, Zap
+} from 'lucide-react';
+import {
   baht, daysInYm, nowHM, shiftYm, todayISO, ymLabel, ymOf, TH_MONTHS, TH_MONTHS_SHORT
 } from './format.js';
 
@@ -118,6 +122,67 @@ function applyLocal(data, action, p) {
   return d;
 }
 
+// ดึงลงเพื่อรีเฟรช — ขยับ DOM ตรงๆ (ไม่ setState ทุกครั้งที่นิ้วขยับ) จึงลื่น
+function usePullToRefresh(onRefresh, enabled) {
+  const ref = useRef(null);
+  const st = useRef(null);
+  const busy = useRef(false);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const THRESHOLD = 64;
+    const paint = (p) => {
+      const el = ref.current;
+      if (!el) return;
+      el.style.transform = `translateY(${p - 48}px)`;
+      el.style.opacity = String(Math.min(1, p / THRESHOLD));
+      const icon = el.firstChild;
+      if (icon && !busy.current) icon.style.transform = `rotate(${p >= THRESHOLD ? 180 : 0}deg)`;
+    };
+    const start = (e) => {
+      if (busy.current || window.scrollY > 0 || e.touches.length !== 1) return;
+      st.current = { y: e.touches[0].clientY, p: 0 };
+      if (ref.current) ref.current.style.transition = 'none';
+    };
+    const move = (e) => {
+      if (!st.current) return;
+      const d = e.touches[0].clientY - st.current.y;
+      if (d <= 0) { st.current.p = 0; paint(0); return; }
+      st.current.p = Math.min(120, d * 0.5);
+      paint(st.current.p);
+    };
+    const end = async () => {
+      const s0 = st.current;
+      st.current = null;
+      const el = ref.current;
+      if (!s0 || !el) return;
+      el.style.transition = 'transform .2s, opacity .2s';
+      if (s0.p >= THRESHOLD) {
+        busy.current = true;
+        el.classList.add('spinning');
+        paint(THRESHOLD);
+        try { await onRefresh(); } finally {
+          busy.current = false;
+          el.classList.remove('spinning');
+          paint(0);
+        }
+      } else {
+        paint(0);
+      }
+    };
+    window.addEventListener('touchstart', start, { passive: true });
+    window.addEventListener('touchmove', move, { passive: true });
+    window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
+    return () => {
+      window.removeEventListener('touchstart', start);
+      window.removeEventListener('touchmove', move);
+      window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
+    };
+  }, [onRefresh, enabled]);
+  return ref;
+}
+
 function Main({ cfg, onLogout }) {
   const cached = useMemo(() => readCache(cfg), [cfg]);
   const [data, setDataRaw] = useState(cached?.data || null);
@@ -184,6 +249,7 @@ function Main({ cfg, onLogout }) {
   }, [reload]);
 
   const model = useMemo(() => buildModel(data), [data]);
+  const ptrRef = usePullToRefresh(reload, !sheet);
 
   // บันทึกแบบไม่ต้องรอ: เปลี่ยนหน้าจอก่อน แล้วส่งไป Sheet เบื้องหลัง
   const save = async (action, payload) => {
@@ -205,6 +271,7 @@ function Main({ cfg, onLogout }) {
 
   return (
     <div className="app">
+      <div className="ptr" ref={ptrRef} aria-hidden="true"><ArrowDown className="ptr-arrow" size={20} strokeWidth={2.5} /><RefreshCw className="ptr-spin" size={19} strokeWidth={2.5} /></div>
       {err && <div className="banner error">{err} <button onClick={reload}>ลองใหม่</button></div>}
       {!data && !err && <div className="loading">กำลังโหลด…</div>}
 
@@ -225,11 +292,11 @@ function Main({ cfg, onLogout }) {
       )}
 
       <nav className="tabbar">
-        <TabBtn id="tx" cur={tab} set={setTab} icon="🧾" label="รายการ" />
-        <TabBtn id="report" cur={tab} set={setTab} icon="📊" label="รายงาน" />
-        <button className="tab-add" onClick={() => data && setSheet({ kind: 'tx', tx: null })} aria-label="เพิ่มรายการ">＋</button>
-        <TabBtn id="budget" cur={tab} set={setTab} icon="🎯" label="งบประมาณ" />
-        <TabBtn id="wallets" cur={tab} set={setTab} icon="👛" label="บัญชี" />
+        <TabBtn id="tx" cur={tab} set={setTab} Icon={Receipt} label="รายการ" />
+        <TabBtn id="report" cur={tab} set={setTab} Icon={ChartColumn} label="รายงาน" />
+        <button className="tab-add" onClick={() => data && setSheet({ kind: 'tx', tx: null })} aria-label="เพิ่มรายการ"><Plus size={28} strokeWidth={2.5} /></button>
+        <TabBtn id="budget" cur={tab} set={setTab} Icon={Target} label="งบประมาณ" />
+        <TabBtn id="wallets" cur={tab} set={setTab} Icon={Wallet} label="บัญชี" />
       </nav>
 
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onPickFiles} />
@@ -243,7 +310,7 @@ function Main({ cfg, onLogout }) {
           <span className="muted tiny">ใบละประมาณ 5–10 วินาที · ใช้แอปต่อได้เลย</span>
         </div>
       )}
-      {toast && <div className="toast" role="status">✓ {toast}</div>}
+      {toast && <div className="toast" role="status"><Check size={16} strokeWidth={3} /> {toast}</div>}
 
       {sheet?.kind === 'tx' && (
         <TxSheet tx={sheet.tx} model={model} defaultWallet={wallet} onClose={() => setSheet(null)} onSave={save} />
@@ -258,10 +325,10 @@ function Main({ cfg, onLogout }) {
   );
 }
 
-function TabBtn({ id, cur, set, icon, label }) {
+function TabBtn({ id, cur, set, Icon, label }) {
   return (
     <button className={'tab' + (cur === id ? ' on' : '')} onClick={() => set(id)} aria-current={cur === id ? 'page' : undefined}>
-      <span className="tab-icon" aria-hidden="true">{icon}</span>
+      <Icon className="tab-icon" size={22} strokeWidth={cur === id ? 2.4 : 1.9} aria-hidden="true" />
       <span>{label}</span>
     </button>
   );
@@ -319,7 +386,7 @@ function WalletPicker({ model, wallet, setWallet }) {
   return (
     <div className="wallet-picker">
       <button className={'wchip' + (!wallet ? ' on' : '')} onClick={() => setWallet(null)}>
-        <span aria-hidden="true">🌐</span> ทุกบัญชี
+        <Globe size={16} aria-hidden="true" /> ทุกบัญชี
       </button>
       {model.walletNames.map((w) => (
         <button key={w} className={'wchip' + (wallet === w ? ' on' : '')} onClick={() => setWallet(w)}>
@@ -358,7 +425,7 @@ function SwipeRow({ children, onDelete }) {
   return (
     <li className="swipe">
       <button className="swipe-del" onClick={async () => { setBusy(true); try { await onDelete(); } finally { setBusy(false); setDx(0); } }}
-        tabIndex={dx ? 0 : -1} aria-label="ลบรายการ">{busy ? '…' : 'ลบ'}</button>
+        tabIndex={dx ? 0 : -1} aria-label="ลบรายการ">{busy ? '…' : <><Trash2 size={18} /><span>ลบ</span></>}</button>
       <div className="swipe-body" style={{ transform: `translateX(${dx}px)`, transition: start.current ? 'none' : 'transform .2s' }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={clickCapture}>
         {children}
@@ -398,9 +465,9 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
             {wallet ? <><WalletLogo name={wallet} size={16} /> {wallet}</> : 'ยอดเงินทุกบัญชี'}
           </span>
           <span className="home-actions">
-            <button className="pill-btn" onClick={pickSlips}>📷 เพิ่มจากสลิป</button>
-            <button className="icon-btn" onClick={() => { setSearching((v) => !v); setQ(''); }} aria-label="ค้นหา">⌕</button>
-            <button className={'icon-btn' + (loading ? ' spin' : '')} onClick={reload} aria-label="โหลดใหม่">↻</button>
+            <button className="pill-btn" onClick={pickSlips}><Camera size={15} /> เพิ่มจากสลิป</button>
+            <button className="icon-btn" onClick={() => { setSearching((v) => !v); setQ(''); }} aria-label="ค้นหา"><Search size={20} /></button>
+            <button className={'icon-btn' + (loading ? ' spin' : '')} onClick={reload} aria-label="โหลดใหม่"><RefreshCw size={19} /></button>
           </span>
         </div>
         <div className={'balance-num' + (balance < 0 ? ' neg' : '')}>{baht(balance)}</div>
@@ -429,7 +496,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
             <span className="track"><span className={'fill ' + st.cls} style={{ width: `${Math.min(100, Math.max(1.5, (outflow / budget) * 100))}%` }} /></span>
             <span className="small">
               {outflow > budget ? <b className="neg">เกินงบ {baht(outflow - budget)}</b> : <>เหลืองบ <b>{baht(budget - outflow)}</b></>}
-              <span className="muted"> จาก {baht(budget)} ›</span>
+              <span className="muted"> จาก {baht(budget)}</span><ChevronRight size={14} className="muted" />
             </span>
           </button>
         )}
@@ -440,16 +507,16 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
       {searching && (
         <div className="search">
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาร้าน หมวด หรือจำนวนเงิน" />
-          {q && <button onClick={() => setQ('')} aria-label="ล้าง">✕</button>}
+          {q && <button onClick={() => setQ('')} aria-label="ล้าง"><X size={18} /></button>}
         </div>
       )}
 
       {!groups.length && (
         <div className="empty">
-          <div className="empty-icon" aria-hidden="true">{needle ? '🔍' : '🧾'}</div>
+          <div className="empty-icon" aria-hidden="true">{needle ? <Search size={40} /> : <Receipt size={40} />}</div>
           <p>{needle ? `ไม่พบ “${q}”` : `ยังไม่มีรายการใน${ymLabel(ym)}`}</p>
-          {!needle && <p className="muted small">จ่ายเงินแล้วปิดแอปธนาคาร รายการจะเข้ามาเอง<br />หรือกดปุ่ม ＋ ด้านล่างเพื่อบันทึกเอง</p>}
-          {!needle && <button className="btn primary" onClick={pickSlips}>📷 เลือกสลิปจากรูปภาพ</button>}
+          {!needle && <p className="muted small">จ่ายเงินแล้วปิดแอปธนาคาร รายการจะเข้ามาเอง<br />หรือกดปุ่ม + ด้านล่างเพื่อบันทึกเอง</p>}
+          {!needle && <button className="btn primary with-icon" onClick={pickSlips}><Camera size={18} /> เลือกสลิปจากรูปภาพ</button>}
         </div>
       )}
 
@@ -518,9 +585,9 @@ function ReportTab({ model, ym, setYm, wallet }) {
   return (
     <>
       <header className="page-head">
-        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="เดือนก่อน">‹</button>
+        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="เดือนก่อน"><ChevronLeft size={22} /></button>
         <h1>{ymLabel(ym)}</h1>
-        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} disabled={isCur} aria-label="เดือนถัดไป">›</button>
+        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} disabled={isCur} aria-label="เดือนถัดไป"><ChevronRight size={22} /></button>
       </header>
       {wallet && <p className="muted small center">เฉพาะบัญชี {wallet}</p>}
 
@@ -576,9 +643,9 @@ function CompareBar({ label, value, max, cls }) {
 // ================= แท็บ: งบประมาณ =================
 function budgetStatus(spent, budget) {
   const pct = budget > 0 ? spent / budget : 0;
-  if (pct >= 1) return { cls: 'critical', label: 'เกินงบ', icon: '⛔' };
-  if (pct >= 0.8) return { cls: 'warning', label: 'ใกล้เต็ม', icon: '⚠️' };
-  return { cls: 'good', label: 'ปกติ', icon: '✓' };
+  if (pct >= 1) return { cls: 'critical', label: 'เกินงบ', Icon: OctagonX };
+  if (pct >= 0.8) return { cls: 'warning', label: 'ใกล้เต็ม', Icon: TriangleAlert };
+  return { cls: 'good', label: 'ปกติ', Icon: CircleCheck };
 }
 
 function BudgetTab({ model, onEdit }) {
@@ -596,11 +663,11 @@ function BudgetTab({ model, onEdit }) {
       <header className="page-head"><h1>งบประมาณ · {ymLabel(ym)}</h1></header>
 
       {total ? (
-        <BudgetCard name="ทั้งหมด" icon="🎯" budget={total} spent={totalSpent} daysLeft={daysLeft} big
+        <BudgetCard name="ทั้งหมด" total budget={total} spent={totalSpent} daysLeft={daysLeft} big
           onClick={() => onEdit({ category: 'ทั้งหมด', amount: total })} />
       ) : (
         <button className="card add-card" onClick={() => onEdit({ category: 'ทั้งหมด', amount: '' })}>
-          🎯 ตั้งงบรวมต่อเดือน
+          <Target size={18} /> ตั้งงบรวมต่อเดือน
         </button>
       )}
 
@@ -609,26 +676,26 @@ function BudgetTab({ model, onEdit }) {
           onClick={() => onEdit({ category: cat, amount: b })} />
       ))}
 
-      <button className="btn ghost wide" onClick={() => onEdit({ category: '', amount: '' })}>＋ เพิ่มงบรายหมวด</button>
+      <button className="btn ghost wide with-icon" onClick={() => onEdit({ category: '', amount: '' })}><Plus size={18} /> เพิ่มงบรายหมวด</button>
     </>
   );
 }
 
-function BudgetCard({ name, icon, budget, spent, daysLeft, big, onClick }) {
+function BudgetCard({ name, total, budget, spent, daysLeft, big, onClick }) {
   const left = budget - spent;
   const st = budgetStatus(spent, budget);
   const pct = Math.min(100, (spent / budget) * 100);
   return (
     <button className={'card budget' + (big ? ' big' : '')} onClick={onClick}>
       <div className="budget-head">
-        {icon ? <span className="cat-icon" style={{ width: 40, height: 40, fontSize: 20 }}>{icon}</span> : <CatIcon name={name} />}
+        {total ? <span className="cat-icon" style={{ width: 40, height: 40, color: 'var(--series)', background: 'var(--wash)' }}><Target size={20} /></span> : <CatIcon name={name} />}
         <span className="tx-main">
           <span className="tx-name">{name === 'ทั้งหมด' ? 'งบรวมทั้งเดือน' : name}</span>
           <span className="tx-sub">งบ {baht(budget)}</span>
         </span>
         <span className="budget-left">
           <b className={left < 0 ? 'neg' : ''}>{left < 0 ? `เกิน ${baht(-left)}` : `เหลือ ${baht(left)}`}</b>
-          <span className={'status ' + st.cls}><span aria-hidden="true">{st.icon}</span> {st.label}</span>
+          <span className={'status ' + st.cls}><st.Icon size={12} strokeWidth={2.5} aria-hidden="true" /> {st.label}</span>
         </span>
       </div>
       <span className="track thick"><span className={'fill ' + st.cls} style={{ width: `${Math.max(1.5, pct)}%` }} /></span>
@@ -661,12 +728,12 @@ function WalletsTab({ model, cfg, onLogout, onEdit, onPick }) {
                 </span>
                 <b className={'tx-amt' + (w.balance < 0 ? ' neg' : '')}>{baht(w.balance)}</b>
               </button>
-              <button className="icon-btn" onClick={() => onEdit({ name: w.name, balance: w.balance, net: w.net, isNew: false })} aria-label={`ปรับยอด ${w.name}`}>✎</button>
+              <button className="icon-btn" onClick={() => onEdit({ name: w.name, balance: w.balance, net: w.net, isNew: false })} aria-label={`ปรับยอด ${w.name}`}><Pencil size={17} /></button>
             </li>
           ))}
         </ul>
       </section>
-      <button className="btn ghost wide" onClick={() => onEdit({ name: '', balance: '', net: 0, isNew: true })}>＋ เพิ่มบัญชี / กระเป๋าเงิน</button>
+      <button className="btn ghost wide with-icon" onClick={() => onEdit({ name: '', balance: '', net: 0, isNew: true })}><Plus size={18} /> เพิ่มบัญชี / กระเป๋าเงิน</button>
 
       <ShortcutsCard cfg={cfg} />
 
@@ -704,7 +771,7 @@ function ShortcutsCard({ cfg }) {
           กดคัดลอก Token ก่อน
           {cfg.demo
             ? <span className="muted small"> (เชื่อมต่อ Google Sheet ก่อนจึงจะมี Token)</span>
-            : <button className="btn primary small-btn" onClick={copy}>{copied ? '✓ คัดลอกแล้ว' : 'คัดลอก Token'}</button>}
+            : <button className="btn primary small-btn" onClick={copy}>{copied ? <><Check size={14} /> คัดลอกแล้ว</> : <><Copy size={14} /> คัดลอก Token</>}</button>}
         </li>
         <li>แตะชื่อ Shortcut ด้านล่าง → <b>เพิ่ม Shortcut</b> → วาง Token ในช่องที่ถาม</li>
       </ol>
@@ -712,12 +779,12 @@ function ShortcutsCard({ cfg }) {
         {SHORTCUTS.map((s) => (
           <li key={s.name}>
             <a className="sc-item" href={`./shortcuts/${encodeURIComponent(s.name)}.shortcut`}>
-              <span className="sc-icon" aria-hidden="true">⚡</span>
+              <span className="sc-icon" aria-hidden="true"><Zap size={20} /></span>
               <span className="tx-main">
                 <span className="tx-name">{s.name}{s.star && <span className="status good"> แนะนำ</span>}</span>
                 <span className="tx-sub">{s.desc}</span>
               </span>
-              <span className="muted" aria-hidden="true">↓</span>
+              <Download size={18} className="muted" aria-hidden="true" />
             </a>
           </li>
         ))}

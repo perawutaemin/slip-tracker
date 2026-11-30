@@ -399,3 +399,28 @@ body.no-scroll { overflow: hidden; }
 .upload-head { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--track); border-top-color: var(--series); animation: spin .8s linear infinite; }
 .empty .btn { margin-top: 12px; padding: 12px 20px; }
+
+/* ===================== Lucide icons + pull to refresh ===================== */
+.cat-icon svg { display: block; }
+.tab-icon { filter: none !important; opacity: 1 !important; }
+.tab .tab-icon { color: var(--muted); }
+.tab.on .tab-icon { color: var(--series); }
+.icon-btn svg, .pill-btn svg, .with-icon svg, .toast svg, .wchip svg, .status svg, .swipe-del svg { flex: none; }
+.pill-btn, .with-icon, .toast, .status, .add-card, .glance-budget .small { display: inline-flex; align-items: center; gap: 6px; }
+.with-icon { justify-content: center; }
+.add-card { justify-content: center; width: 100%; }
+.swipe-del { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; }
+.empty-icon { color: var(--muted); display: flex; justify-content: center; margin-bottom: 4px; }
+.sc-icon { color: var(--series); }
+.small-btn { display: inline-flex; align-items: center; gap: 4px; }
+
+.ptr {
+  position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 50%; margin-left: -20px; z-index: 15;
+  width: 40px; height: 40px; border-radius: 50%; background: var(--surface); color: var(--series);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15); display: grid; place-items: center;
+  transform: translateY(-48px); opacity: 0; pointer-events: none; will-change: transform, opacity;
+}
+.ptr svg { transition: transform .15s; }
+.ptr .ptr-spin { display: none; }
+.ptr.spinning .ptr-arrow { display: none; }
+.ptr.spinning .ptr-spin { display: block; animation: spin .8s linear infinite; }
