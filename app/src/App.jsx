@@ -350,7 +350,7 @@ function buildModel(data) {
     wallets,
     walletNames: wallets.map((w) => w.name),
     total: wallets.reduce((s, w) => s + w.balance, 0),
-    categories: data?.categories || [],
+    categories: [...new Set([...(data?.categories || []), ...tx.map((t) => t.category).filter(Boolean)])],
     budgets: data?.budgets || {},
     owners: data?.owners || ''
   };
@@ -825,6 +825,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
   const [err, setErr] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);
   const [showAllCats, setShowAllCats] = useState(false);
+  const [customCat, setCustomCat] = useState(null); // null = ปิด, string = กำลังพิมพ์
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const run = async (action, payload) => {
@@ -872,7 +873,20 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave }) {
             <span>{c}</span>
           </button>
         ))}
+        <button type="button" className="cat-pick add" onClick={() => setCustomCat(customCat === null ? '' : null)}>
+          <span className="cat-icon" style={{ width: 36, height: 36, color: 'var(--series)', background: 'var(--wash)' }}><Plus size={18} /></span>
+          <span>พิมพ์เอง</span>
+        </button>
       </div>
+      {customCat !== null && (
+        <div className="owner-row custom-cat">
+          <input autoFocus value={customCat} onChange={(e) => setCustomCat(e.target.value)} placeholder="ชื่อหมวด เช่น ค่าเทอม, ของขวัญ"
+            enterKeyHint="done"
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (customCat.trim()) { setF({ ...f, category: customCat.trim() }); setCustomCat(null); } } }} />
+          <button type="button" className="btn primary small-btn" disabled={!customCat.trim()}
+            onClick={() => { setF({ ...f, category: customCat.trim() }); setCustomCat(null); }}>ใช้</button>
+        </div>
+      )}
       {ranked.length > 8 && (
         <button type="button" className="link more" onClick={() => setShowAllCats((v) => !v)}>
           {showAllCats ? 'แสดงน้อยลง' : `ดูหมวดทั้งหมด (${ranked.length})`}

@@ -427,3 +427,5 @@ body.no-scroll { overflow: hidden; }
 .owner-row { display: flex; gap: 8px; align-items: center; }
 .owner-row input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--page); color: var(--ink); }
 .owner-row .small-btn { margin: 0; padding: 10px 14px; }
+.custom-cat { margin: -6px 0 14px; }
+.cat-pick.add span:last-child { color: var(--series); font-weight: 600; }

@@ -232,3 +232,20 @@ XXX-X-XX000-0
   assert.equal(r.account, 'กรุงไทย');
   assert.equal(r.amount, 100);
 });
+
+test('OCR อ่าน "ต.ค." เป็น "0.A." → 31 ต.ค.', () => {
+  const r = parseSlip(`Krungthai
+โอนเงินสำเร็จ
+รหัสอ้างอิง A97e28ec5496c406e
+ไปยัง
+นาย ผู้รับ ทดสอบ
+จำนวนเงิน
+ค่าธรรมเนียม
+วันที่ทำรายการ
+50.00 บาท
+0.00 บาท
+31 0.A. 2569 - 09:13`, { now: NOW });
+  assert.equal(r.ok, true);
+  assert.equal(r.date, '2026-10-31');
+  assert.equal(r.amount, 50);
+});

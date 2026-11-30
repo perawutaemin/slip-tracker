@@ -109,12 +109,12 @@ var OCR_MONTH_HINTS = [
   [/^[กn]/, [2, 7, 9]],        // ก.พ. / ก.ค. / ก.ย.
   [/^[เl]/, [4]],               // เม.ย.
   [/^[สa]/, [8]],               // ส.ค.
-  [/^[ตg]/, [10]],              // ต.ค.
+  [/^[ตg0Oo]/, [10]],           // ต.ค. (OCR มักอ่านเป็น "0.A.")
   [/^[ธs]/, [12]]               // ธ.ค.
 ];
 
 function fuzzyDate_(text, now) {
-  var m = text.match(/(?:^|[^\d])([0-3]?\d)\s+([^\s\d][^\s]{0,7}?)\s*(25\d\d|20\d\d)(?!\d)/);
+  var m = text.match(/(?:^|[^\d])([0-3]?\d)\s+((?:[^\s\d]|0(?=[.\s]))[^\s]{0,7}?)\s*(25\d\d|20\d\d)(?!\d)/);
   if (!m) return null;
   var day = Number(m[1]);
   var year = normYear_(m[3], false);
