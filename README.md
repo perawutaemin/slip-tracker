@@ -33,11 +33,11 @@ docs/ios-shortcut.md  วิธีตั้ง Shortcut ทีละขั้น
 
 ### 1. Apps Script
 ```bash
-npm i -g @google/clasp@2.4.2
-clasp login                      # login ด้วย Google account ของคุณ
-clasp create --type standalone --title "slip-tracker" --rootDir apps-script
-clasp push
-clasp open                       # เปิด editor
+npm install                      # ติดตั้ง clasp ในโปรเจกต์ (ไม่ต้อง sudo)
+npx clasp login                    # login ด้วย Google account ของคุณ
+npx clasp create --type standalone --title "slip-tracker" --rootDir apps-script
+npx clasp push
+npx clasp open                     # เปิด editor
 ```
 ใน editor:
 1. เลือกฟังก์ชัน `setup` → **Run** → อนุญาตสิทธิ์ → ดู **Execution log** จะได้ลิงก์ Spreadsheet และ `API_TOKEN`

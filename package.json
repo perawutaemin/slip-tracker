@@ -7,5 +7,8 @@
     "test": "node --test tests/*.test.js",
     "push": "clasp push",
     "deploy": "clasp push && clasp deploy --deploymentId $DEPLOYMENT_ID"
+  },
+  "devDependencies": {
+    "@google/clasp": "^2.4.2"
   }
 }
