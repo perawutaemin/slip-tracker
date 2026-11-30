@@ -321,3 +321,26 @@ test('ผู้โอนชื่อต้นเหมือนเราแต�
   const r = parseSlip(incomingSlip('นาย สมชาย ร***', 'XXX-X-XX391-5'), { ownerNames: ['สมชาย ใจดี'], now: NOW });
   assert.equal(r.type, 'รายรับ');
 });
+
+test('รับผ่านพร้อมเพย์เบอร์ → บัญชีตามตารางพร้อมเพย์', () => {
+  const r = parseSlip(`Krungthai
+โอนเงินสำเร็จ
+รหัสอ้างอิง Af466d02f052a4dde
+จาก
+มานะ ข* * *
+กรุงไทย
+XXX-X-XX508-0
+ไปยัง
+นายสมชาย ใจดี
+พร้อมเพย์
+XXX XXX 2244
+จำนวนเงิน
+ค่าธรรมเนียม
+วันที่ทำรายการ
+140.00 บาท
+0.00 บาท
+21 W.g. 2569 - 23:57`, { ownerNames: ['สมชาย ใจดี'], promptpay: { '2244': 'กรุงไทย 0406' }, now: NOW });
+  assert.equal(r.type, 'รายรับ');
+  assert.equal(r.account, 'กรุงไทย 0406');
+  assert.equal(r.counterparty, 'มานะ ข* * *');
+});

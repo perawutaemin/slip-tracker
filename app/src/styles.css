@@ -429,3 +429,16 @@ body.no-scroll { overflow: hidden; }
 .owner-row .small-btn { margin: 0; padding: 10px 14px; }
 .custom-cat { margin: -6px 0 14px; }
 .cat-pick.add span:last-child { color: var(--series); font-weight: 600; }
+
+/* ===================== กันแผ่นกว้างเกินจอ / เลื่อนซ้ายขวา ===================== */
+html, body { overflow-x: hidden; }
+.sheet { overflow-x: hidden; touch-action: pan-y; }
+.sheet > * { min-width: 0; max-width: 100%; }
+.cat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cat-pick { min-width: 0; }
+.cat-pick span:last-child { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.seg button { min-width: 0; font-size: 13px; line-height: 1.25; padding: 7px 2px; overflow-wrap: anywhere; }
+.chips { min-width: 0; }
+.chip { max-width: 100%; }
+.sheet-foot { margin-left: -16px; margin-right: -16px; width: auto; }
+.app { overflow-x: clip; }

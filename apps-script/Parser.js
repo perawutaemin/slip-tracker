@@ -200,13 +200,18 @@ function parseSender_(lines) {
 }
 
 // บัญชีผู้รับ (ช่วง "ไปยัง" ... "จำนวนเงิน") — ใช้ตอนเป็นรายรับเข้าบัญชีเรา
-function receiverAccount_(text) {
+function receiverAccount_(text, promptpay) {
   var t = String(text || '');
   var to = t.search(/(^|\n)\s*(ไปยัง|ไปที่|to)(?=\s|$|[:：])/i);
   if (to < 0) return '';
   var rest = t.slice(to);
   var end = rest.search(/(^|\n)\s*(จำนวนเงิน|จำนวน|amount)/i);
   var seg = end > 0 ? rest.slice(0, end) : rest;
+  // พร้อมเพย์ (เบอร์/เลขบัตร) ไม่มีเลขบัญชี → ใช้ตาราง "เลขท้ายพร้อมเพย์ → บัญชี" ที่ผู้ใช้ตั้งไว้
+  if (/พร้อมเพย์|prompt\s*pay/i.test(seg) && promptpay) {
+    var pp = seg.match(/(?:[xX*•\d]{2,}[\s-]+){1,3}(\d{4})\s*(?:\n|$)/);
+    if (pp && promptpay[pp[1]]) return promptpay[pp[1]];
+  }
   var bank = detectSource_(seg.split('\n').slice(2).join('\n'), '');
   var m = seg.match(ACCT_RE);
   if (bank === 'ไม่ทราบ') return '';
@@ -301,7 +306,7 @@ function parseSlip(text, opts) {
   if (incoming) {
     return finish_({
       type: 'รายรับ', counterparty: sender, category: 'รายรับอื่นๆ',
-      account: receiverAccount_(joined) || withLast4_(detectSource_(joined, opts.source), '')
+      account: receiverAccount_(joined, opts.promptpay) || withLast4_(detectSource_(joined, opts.source), '')
     });
   }
 

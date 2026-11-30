@@ -142,6 +142,16 @@ function handlePost_(e) {
       if (action === 'renameCategory') return json_(renameCategory_(body.from, body.to));
       if (action === 'reclassifyOwners') return json_(reclassifyOwners_());
       if (action === 'reassignAccounts') return json_(reassignAccounts_());
+      if (action === 'setPromptpay') {
+        // {last4: '2244', account: 'กรุงไทย 0406'}  (account ว่าง = ลบ)
+        var props3 = PropertiesService.getScriptProperties();
+        var pm = JSON.parse(props3.getProperty('PROMPTPAY_MAP') || '{}');
+        var l4 = String(body.last4 || '').replace(/\D/g, '').slice(-4);
+        if (l4.length !== 4) return json_({ ok: false, error: 'last4 must be 4 digits' });
+        if (body.account) pm[l4] = String(body.account); else delete pm[l4];
+        props3.setProperty('PROMPTPAY_MAP', JSON.stringify(pm));
+        return json_({ ok: true, promptpay: pm });
+      }
       if (action === 'setAlias') {
         var props2 = PropertiesService.getScriptProperties();
         var al = JSON.parse(props2.getProperty('ACCOUNT_ALIASES') || '{}');
@@ -175,7 +185,7 @@ function handlePost_(e) {
 /** GET ?token=...&action=list → รายการทั้งหมด + รายชื่อหมวด (ให้แอป React ใช้) */
 function doGet(e) {
   var p = (e && e.parameter) || {};
-  if (p.action !== 'list' && p.action !== 'unparsed') return json_({ ok: true, service: 'slip-tracker' });
+  if (p.action !== 'list' && p.action !== 'unparsed' && p.action !== 'detail') return json_({ ok: true, service: 'slip-tracker' });
   if (!p.token || p.token !== PropertiesService.getScriptProperties().getProperty('API_TOKEN')) {
     return json_({ ok: false, error: 'unauthorized' });
   }
@@ -185,6 +195,14 @@ function doGet(e) {
     if (hit) return ContentService.createTextOutput(hit).setMimeType(ContentService.MimeType.JSON);
   }
   var ss = openSs_();
+  if (p.action === 'detail') {
+    // ข้อความ OCR เต็มของรายการเดียว (ไว้ตรวจว่าตัวอ่านเข้าใจถูกไหม)
+    var txs = ss.getSheetByName(SHEETS.TX);
+    var rowN = findRow_(txs, p.key);
+    if (rowN < 0) return json_({ ok: false, error: 'not found' });
+    var v = txs.getRange(rowN, 1, 1, 11).getValues()[0];
+    return json_({ ok: true, key: p.key, account: v[6], type: v[2], amount: v[3], text: String(v[10]) });
+  }
   if (p.action === 'unparsed') {
     // 20 แถวล่าสุดในแท็บ Unparsed (ไว้ปรับตัวอ่านสลิป)
     var u = ss.getSheetByName(SHEETS.UNPARSED);
@@ -392,7 +410,8 @@ function reclassifyOwners_() {
     var topup = isTopUp_(cp);
     // อ่านข้อความสลิปเดิมใหม่: โอนเข้าจากคนอื่น = รายรับ, เราโอนให้ตัวเอง = โอนระหว่างบัญชี
     if (r[10]) {
-      var p = parseSlip(String(r[10]), { ownerNames: owners });
+      var p = parseSlip(String(r[10]), { ownerNames: owners,
+        promptpay: JSON.parse(PropertiesService.getScriptProperties().getProperty('PROMPTPAY_MAP') || '{}') });
       var ownerRelated = p.type === 'รายรับ' || (p.type === 'โอนระหว่างบัญชี' && r[2] === 'รายรับ');
       if (ownerRelated && r[2] !== p.type && (isOwner_(cp, owners) || r[2] === 'รายรับ')) {
         r[2] = p.type; r[4] = p.counterparty; r[5] = p.category; r[6] = p.account || r[6];
@@ -488,6 +507,7 @@ function ingestCtx_() {
     tx: tx,
     rules: readRules_(ss),
     owners: String(props.getProperty('OWNER_NAMES') || '').split(',').map(function (x) { return x.trim(); }),
+    promptpay: JSON.parse(props.getProperty('PROMPTPAY_MAP') || '{}'),
     rows: last >= 2 ? tx.getRange(2, 1, last - 1, KEY_COL).getValues() : null // โหลดเมื่อจำเป็น
   };
 }
@@ -497,7 +517,7 @@ function ingest_(text, source, skipUnparsed, onlyYm, ctx) {
   if (!/\d[\d,]*\.\d{2}/.test(text)) return { ok: false, status: 'ignored', reason: 'no amount' };
   ctx = ctx || ingestCtx_();
 
-  var r = parseSlip(text, { source: source, rules: ctx.rules, ownerNames: ctx.owners });
+  var r = parseSlip(text, { source: source, rules: ctx.rules, ownerNames: ctx.owners, promptpay: ctx.promptpay });
 
   if (!r.ok) {
     // ต้องมีทั้ง "ตัวเลขเงิน" และ "คำของสลิป" ถึงจะเก็บไว้ตรวจ (กันภาพหน้าจออีเมล/แชท/QR รับเงิน)
