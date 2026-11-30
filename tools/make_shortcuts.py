@@ -100,7 +100,7 @@ def build(url, token):
 
     acts, tok, q = prefix()
     lid = uid()
-    acts += [action('is.workflow.actions.getlatestphotos', UUID=lid, WFGetLatestPhotoCount=3,
+    acts += [action('is.workflow.actions.getlastphoto', UUID=lid, WFGetLatestPhotoCount=3,
                     WFGetLatestPhotosActionIncludeScreenshots=True)]
     acts += post_slip_actions(url, tok, out(lid, 'Latest Photos'), notify=False)
     out_wfs['บันทึกสลิปล่าสุด'] = workflow(acts, False, 463140863, 59511, q)
@@ -113,7 +113,7 @@ def build(url, token):
 
     acts, tok, q = prefix()
     gid = uid()
-    acts += [action('is.workflow.actions.getlatestphotos', UUID=gid, WFGetLatestPhotoCount=20,
+    acts += [action('is.workflow.actions.getlastphoto', UUID=gid, WFGetLatestPhotoCount=20,
                     WFGetLatestPhotosActionIncludeScreenshots=True)]
     acts += post_slip_actions(url, tok, out(gid, 'Latest Photos'), notify=False)
     acts.append(action('is.workflow.actions.notification', WFNotificationActionTitle='เงินไปไหน',
