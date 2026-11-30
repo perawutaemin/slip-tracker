@@ -1,0 +1,93 @@
+// รันด้วย: node --test tests/
+// ข้อความตัวอย่างด้านล่างเป็นข้อความสมมติ — ควรเพิ่มข้อความ OCR จากสลิปจริงของคุณ (ลบเลขบัญชี/ชื่อออกก่อน)
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Parser.js'), 'utf8'), ctx);
+const parseSlip = (t, o) => JSON.parse(JSON.stringify(ctx.parseSlip(t, o)));
+
+const RULES = [['7-eleven', 'อาหาร/ของใช้'], ['grab', 'เดินทาง/เดลิเวอรี']];
+
+test('กรุงไทย: โอนเงิน พ.ศ. 2 หลัก', () => {
+  const r = parseSlip(`โอนเงินสำเร็จ
+30 พ.ย. 69 14:22
+จาก
+นาย ก ทดสอบ
+XXX-X-XX123-4
+ไปยัง
+ร้าน 7-Eleven สาขา 1234
+xxx-x-x5678-x
+จำนวนเงิน
+1,250.00 บาท
+ค่าธรรมเนียม 0.00 บาท
+รหัสอ้างอิง
+2026113014221234`, { source: 'ktb', rules: RULES });
+  assert.equal(r.ok, true);
+  assert.equal(r.date, '2026-11-30');
+  assert.equal(r.time, '14:22');
+  assert.equal(r.amount, 1250);
+  assert.equal(r.type, 'รายจ่าย');
+  assert.equal(r.account, 'กรุงไทย');
+  assert.equal(r.counterparty, 'ร้าน 7-Eleven สาขา 1234');
+  assert.equal(r.category, 'อาหาร/ของใช้');
+  assert.equal(r.ref, '2026113014221234');
+});
+
+test('กรุงเทพ: ภาษาอังกฤษ ค.ศ.', () => {
+  const r = parseSlip(`Transfer Successful
+01 Dec 2026 09:05:33
+To
+GRAB TAXI (THAILAND)
+Amount 89.00 THB
+Fee 0.00 THB
+Reference No. BBL20261201ABC`, { source: 'bbl', rules: RULES });
+  assert.equal(r.ok, true);
+  assert.equal(r.date, '2026-12-01');
+  assert.equal(r.time, '09:05:33');
+  assert.equal(r.amount, 89);
+  assert.equal(r.account, 'กรุงเทพ');
+  assert.equal(r.category, 'เดินทาง/เดลิเวอรี');
+  assert.equal(r.ref, 'BBL20261201ABC');
+});
+
+test('TrueMoney: จ่ายร้านค้า พ.ศ. 4 หลัก + ฿', () => {
+  const r = parseSlip(`TrueMoney
+ชำระเงินสำเร็จ
+฿45.00
+ร้านค้า: ก๋วยเตี๋ยวเรือ
+วันที่ 15/11/2569 12:01
+เลขที่รายการ 50012345678`, {});
+  assert.equal(r.ok, true);
+  assert.equal(r.date, '2026-11-15');
+  assert.equal(r.amount, 45);
+  assert.equal(r.account, 'TrueMoney');
+  assert.equal(r.counterparty, 'ก๋วยเตี๋ยวเรือ');
+  assert.equal(r.ref, '50012345678');
+});
+
+test('เติมเงิน TrueMoney = โอนระหว่างบัญชี', () => {
+  const r = parseSlip(`เติมเงินเข้า TrueMoney Wallet สำเร็จ
+2 ธ.ค. 2569 08:00
+จำนวนเงิน 500.00 บาท`, { source: 'ktb' });
+  assert.equal(r.type, 'โอนระหว่างบัญชี');
+});
+
+test('โอนให้ตัวเอง (OWNER_NAMES)', () => {
+  const r = parseSlip(`โอนเงินสำเร็จ
+3 ธ.ค. 69 10:00
+ไปยัง
+นาย ทดสอบ ตัวเอง
+จำนวนเงิน 1,000.00 บาท`, { ownerNames: ['ทดสอบ ตัวเอง'] });
+  assert.equal(r.type, 'โอนระหว่างบัญชี');
+});
+
+test('รูปที่ไม่ใช่สลิป → ok=false', () => {
+  const r = parseSlip('ภาพหน้าจอทั่วไป ไม่มีตัวเลขเงิน', {});
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.missing, ['amount', 'date']);
+});

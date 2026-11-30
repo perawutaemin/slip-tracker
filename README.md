@@ -1,0 +1,69 @@
+# slip-tracker — รายรับรายจ่ายอัตโนมัติจากสลิป
+
+**ฟรีทั้งหมด 100%** ไม่มี API เสียเงิน ไม่ต้องใช้บัตรเครดิต
+
+```
+แอปกรุงไทย / บัวหลวง / TrueMoney ──(บันทึกสลิปลงอัลบั้ม)──▶ Photos
+        │ ปิดแอป
+        ▼
+iOS Shortcuts automation ── Extract Text from Image (OCR ในเครื่อง ฟรี) ──▶ POST ข้อความ
+        ▼
+Google Apps Script Web App ── Parser.js (regex) ── ตัดรายการซ้ำ ──▶ Google Sheets
+        ▲
+GitHub Actions: เทสต์ parser + clasp deploy อัตโนมัติเมื่อ push main
+```
+
+| ส่วนประกอบ | ค่าใช้จ่าย |
+|---|---|
+| iOS Shortcuts + OCR บน iPhone | ฟรี |
+| Google Apps Script / Sheets / Drive OCR (สำรอง) | ฟรี (โควต้าส่วนตัวเกินพอ) |
+| GitHub private repo + Actions | ฟรี (ใช้ไม่ถึง 1 นาทีต่อ push) |
+
+## โครงสร้าง
+```
+apps-script/
+  Parser.js        แปลงข้อความ OCR → {date, time, amount, type, counterparty, category, account, ref}
+  Code.js          doPost webhook, บันทึก Sheets, ตัดรายการซ้ำ, setup()
+  appsscript.json  manifest (Asia/Bangkok, Drive advanced service สำหรับ OCR สำรอง)
+tests/             node --test (ไม่ต้องติดตั้งอะไรเพิ่ม)
+docs/ios-shortcut.md  วิธีตั้ง Shortcut ทีละขั้น
+```
+
+## ติดตั้ง (ครั้งเดียว)
+
+### 1. Apps Script
+```bash
+npm i -g @google/clasp@2.4.2
+clasp login                      # login ด้วย Google account ของคุณ
+clasp create --type standalone --title "slip-tracker" --rootDir apps-script
+clasp push
+clasp open                       # เปิด editor
+```
+ใน editor:
+1. เลือกฟังก์ชัน `setup` → **Run** → อนุญาตสิทธิ์ → ดู **Execution log** จะได้ลิงก์ Spreadsheet และ `API_TOKEN`
+2. **Deploy → New deployment → Web app** · Execute as: *Me* · Who has access: *Anyone* → คัดลอก **Web App URL** และ **Deployment ID**
+3. (ทางเลือก) Project Settings → Script Properties → เพิ่ม `OWNER_NAMES` = ชื่อคุณ (คั่นด้วย `,`) เพื่อให้การโอนเข้าบัญชีตัวเองไม่ถูกนับเป็นรายจ่าย
+
+> "Anyone" คือใครก็เรียก URL ได้ แต่ถ้าไม่มี `API_TOKEN` จะถูกปฏิเสธ — อย่าแชร์ token
+
+### 2. iPhone
+ทำตาม [docs/ios-shortcut.md](docs/ios-shortcut.md)
+
+### 3. GitHub auto-deploy (ทางเลือก)
+ตั้ง repo secrets (Settings → Secrets and variables → Actions):
+| Secret | ค่า |
+|---|---|
+| `CLASPRC_JSON` | เนื้อหาไฟล์ `~/.clasprc.json` (หลัง `clasp login`) |
+| `SCRIPT_ID` | ค่า `scriptId` ใน `.clasp.json` |
+| `DEPLOYMENT_ID` | Deployment ID จากขั้นที่ 1.2 |
+
+หลังจากนั้น push ขึ้น `main` → เทสต์ผ่าน → deploy ไปยัง URL เดิมอัตโนมัติ (Shortcut ไม่ต้องแก้)
+
+## ปรับแต่ง
+- **หมวดหมู่**: แก้แท็บ `Categories` ใน Sheet ได้เลย (คำค้น → หมวด) ไม่ต้องแก้โค้ด
+- **สลิปที่อ่านไม่ออก**: ไปอยู่ในแท็บ `Unparsed` พร้อมข้อความ OCR — คัดลอกมาเพิ่มเป็นเทสต์ใน `tests/` แล้วปรับ regex ใน `Parser.js`
+- **สรุป**: แท็บ `Summary` มีตารางรายรับ/รายจ่ายรายเดือน และรายจ่ายแยกหมวด (ใส่กราฟเพิ่มได้จากเมนู Insert → Chart)
+
+## ข้อจำกัด
+- **เงินโอนเข้า** ไม่มีสลิป → ยังไม่ถูกบันทึกอัตโนมัติ (แผนต่อไป: นำเข้า Statement PDF รายเดือนที่ขอจากธนาคารได้ฟรี)
+- regex ปัจจุบันเขียนจากรูปแบบสลิปทั่วไป ควรเทสต์กับสลิปจริงของคุณ แล้วปรับตาม

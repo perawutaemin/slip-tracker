@@ -1,0 +1,183 @@
+/**
+ * Parser.js — แปลงข้อความ OCR จากสลิป (กรุงไทย / กรุงเทพ / TrueMoney / อื่นๆ) เป็นรายการ
+ * ไม่มี dependency กับ Apps Script จึงทดสอบด้วย Node ได้ (ดู tests/)
+ */
+
+var THAI_MONTHS = {
+  'มกราคม': 1, 'กุมภาพันธ์': 2, 'มีนาคม': 3, 'เมษายน': 4, 'พฤษภาคม': 5, 'มิถุนายน': 6,
+  'กรกฎาคม': 7, 'สิงหาคม': 8, 'กันยายน': 9, 'ตุลาคม': 10, 'พฤศจิกายน': 11, 'ธันวาคม': 12,
+  // ตัวย่อ (ตัดจุดออกแล้ว)
+  'มค': 1, 'กพ': 2, 'มีค': 3, 'เมย': 4, 'พค': 5, 'มิย': 6,
+  'กค': 7, 'สค': 8, 'กย': 9, 'ตค': 10, 'พย': 11, 'ธค': 12
+};
+var EN_MONTHS = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12
+};
+
+var SOURCES = {
+  ktb: 'กรุงไทย',
+  bbl: 'กรุงเทพ',
+  tmn: 'TrueMoney'
+};
+
+var MONEY_RE = /(?:฿\s*)?((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(?!\d)/g;
+var FEE_RE = /ค่าธรรมเนียม|fee/i;
+var AMOUNT_KW_RE = /(จำนวนเงิน|ยอดเงิน|ยอดชำระ|ยอดรวม|จำนวน|amount|total)/i;
+var REF_RE = /(?:รหัสอ้างอิง|เลขที่อ้างอิง|หมายเลขอ้างอิง|เลขอ้างอิง|เลขที่รายการ|รหัสรายการ|transaction\s*(?:id|no\.?)|ref(?:erence)?\.?\s*(?:no\.?|id|code)?)\s*[:：]?\s*([A-Za-z0-9]{6,})?/i;
+var COUNTERPARTY_KW_RE = /^(?:ไปยัง|ไปที่|ผู้รับ(?:เงิน)?|ถึง|ชำระให้|ร้านค้า|ผู้ให้บริการ|to|merchant|biller)\s*[:：]?\s*(.*)$/i;
+var INCOME_RE = /(รับเงิน|ได้รับเงิน|เงินเข้า|คืนเงิน|received|refund)/i;
+var SELF_TRANSFER_RE = /(เติมเงิน(?:เข้า)?\s*(?:true\s*money|ทรูมันนี่|วอลเล็ท|wallet)|top\s*-?\s*up)/i;
+
+function detectSource_(text, hint) {
+  if (hint && SOURCES[hint]) return SOURCES[hint];
+  if (/true\s*money|ทรูมันนี่/i.test(text)) return SOURCES.tmn;
+  if (/krungthai|กรุงไทย/i.test(text)) return SOURCES.ktb;
+  if (/bangkok\s*bank|bualuang|บัวหลวง|ธนาคารกรุงเทพ/i.test(text)) return SOURCES.bbl;
+  return 'ไม่ทราบ';
+}
+
+function toNumber_(s) {
+  return Number(String(s).replace(/,/g, ''));
+}
+
+function moneyIn_(line) {
+  var out = [];
+  var m;
+  MONEY_RE.lastIndex = 0;
+  while ((m = MONEY_RE.exec(line)) !== null) out.push(toNumber_(m[1]));
+  return out;
+}
+
+function parseAmount_(lines) {
+  // 1) หาบรรทัดที่มีคำว่า "จำนวนเงิน" ฯลฯ แล้วดูตัวเลขในบรรทัดนั้นหรือ 2 บรรทัดถัดไป
+  for (var i = 0; i < lines.length; i++) {
+    if (!AMOUNT_KW_RE.test(lines[i]) || FEE_RE.test(lines[i])) continue;
+    for (var j = i; j < Math.min(i + 3, lines.length); j++) {
+      if (j > i && FEE_RE.test(lines[j])) break;
+      var nums = moneyIn_(lines[j]);
+      if (nums.length) return nums[0];
+    }
+  }
+  // 2) fallback: ตัวเลขทศนิยม 2 ตำแหน่งที่ตามด้วย "บาท/THB" หรือนำหน้าด้วย ฿ (ไม่เอาค่าธรรมเนียม) เลือกค่ามากสุด
+  var best = null;
+  lines.forEach(function (line) {
+    if (FEE_RE.test(line)) return;
+    if (!/บาท|thb|฿/i.test(line)) return;
+    moneyIn_(line).forEach(function (n) { if (best === null || n > best) best = n; });
+  });
+  return best;
+}
+
+function normYear_(y, isThaiMonth) {
+  y = Number(y);
+  if (y >= 2400) return y - 543;            // พ.ศ. 4 หลัก
+  if (y >= 1900) return y;                  // ค.ศ. 4 หลัก
+  if (isThaiMonth) return 2500 + y - 543;   // พ.ศ. 2 หลัก เช่น 69 -> 2026
+  return 2000 + y;                          // ค.ศ. 2 หลัก
+}
+
+function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+
+function parseDate_(text) {
+  var t = text.replace(/\./g, '');
+  var thaiKeys = Object.keys(THAI_MONTHS).sort(function (a, b) { return b.length - a.length; });
+  var thaiRe = new RegExp('(\\d{1,2})\\s*(' + thaiKeys.join('|') + ')\\s*(\\d{4}|\\d{2})(?!\\d)');
+  var m = t.match(thaiRe);
+  if (m) return mkDate_(normYear_(m[3], true), THAI_MONTHS[m[2]], Number(m[1]));
+
+  var enRe = /(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*,?\s*(\d{4}|\d{2})(?!\d)/i;
+  m = t.match(enRe);
+  if (m) return mkDate_(normYear_(m[3], false), EN_MONTHS[m[2].toLowerCase()], Number(m[1]));
+
+  m = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4}|\d{2})(?!\d)/);
+  if (m) return mkDate_(normYear_(m[3], Number(m[3]) >= 50 && m[3].length === 2), Number(m[2]), Number(m[1]));
+  return null;
+}
+
+function mkDate_(y, mo, d) {
+  if (!(mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) return null;
+  return y + '-' + pad2_(mo) + '-' + pad2_(d);
+}
+
+function parseTime_(text) {
+  var m = text.match(/(?:^|[^\d])([01]?\d|2[0-3])\s*:\s*([0-5]\d)(?:\s*:\s*([0-5]\d))?(?!\d)/);
+  if (!m) return '';
+  return pad2_(Number(m[1])) + ':' + m[2] + (m[3] ? ':' + m[3] : '');
+}
+
+function parseRef_(lines) {
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(REF_RE);
+    if (!m) continue;
+    if (m[1] && /\d/.test(m[1])) return m[1];
+    var next = (lines[i + 1] || '').replace(/\s/g, '');
+    if (/^[A-Za-z0-9]{6,}$/.test(next) && /\d/.test(next)) return next;
+  }
+  return '';
+}
+
+function looksLikeAccount_(s) {
+  return /^[xX\d\-\s*•]+$/.test(s) || /^(?:ธ\.|ธนาคาร|bank)/i.test(s);
+}
+
+function parseCounterparty_(lines) {
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(COUNTERPARTY_KW_RE);
+    if (!m) continue;
+    if (m[1] && !looksLikeAccount_(m[1])) return m[1].trim();
+    for (var j = i + 1; j < Math.min(i + 3, lines.length); j++) {
+      if (lines[j] && !looksLikeAccount_(lines[j])) return lines[j].trim();
+    }
+  }
+  return '';
+}
+
+function categorize_(counterparty, text, rules) {
+  var hay = (counterparty + '\n' + text).toLowerCase();
+  for (var i = 0; i < (rules || []).length; i++) {
+    var kw = String(rules[i][0] || '').trim().toLowerCase();
+    if (kw && hay.indexOf(kw) !== -1) return String(rules[i][1]);
+  }
+  return 'ไม่ระบุ';
+}
+
+/**
+ * @param {string} text ข้อความ OCR
+ * @param {{source?: string, rules?: Array<[string,string]>, ownerNames?: string[]}} opts
+ */
+function parseSlip(text, opts) {
+  opts = opts || {};
+  var lines = String(text || '')
+    .split(/\r?\n/)
+    .map(function (l) { return l.replace(/\s+/g, ' ').trim(); })
+    .filter(Boolean);
+  var joined = lines.join('\n');
+
+  var amount = parseAmount_(lines);
+  var date = parseDate_(joined);
+  var counterparty = parseCounterparty_(lines);
+
+  var type = INCOME_RE.test(joined) ? 'รายรับ' : 'รายจ่าย';
+  var owners = (opts.ownerNames || []).map(function (n) { return n.toLowerCase(); }).filter(Boolean);
+  var isSelf = SELF_TRANSFER_RE.test(joined) ||
+    (counterparty && owners.some(function (n) { return counterparty.toLowerCase().indexOf(n) !== -1; }));
+  if (isSelf) type = 'โอนระหว่างบัญชี';
+
+  var missing = [];
+  if (amount === null) missing.push('amount');
+  if (!date) missing.push('date');
+
+  return {
+    ok: missing.length === 0,
+    missing: missing,
+    date: date,
+    time: parseTime_(joined),
+    type: type,
+    amount: amount,
+    counterparty: counterparty,
+    category: isSelf ? 'โอนระหว่างบัญชี' : categorize_(counterparty, joined, opts.rules),
+    account: detectSource_(joined, opts.source),
+    ref: parseRef_(lines)
+  };
+}
