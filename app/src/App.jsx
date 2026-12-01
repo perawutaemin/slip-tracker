@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll, loadConfig, mutate, saveConfig } from './api.js';
+import { exportBackup, importData, listLocal } from './local.js';
+import { takeSharedFiles } from './share.js';
 import { CatIcon, CategoryBars, CategoryTiles, DailyChart, Money } from './charts.jsx';
 import { WalletLogo } from './logos.jsx';
 import { summarize, uploadSlips } from './upload.js';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, Camera, ChartColumn, Check, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, Eye, EyeOff, Globe, OctagonX,
-  Pencil, Plus, Receipt, RefreshCw, Search, Target, Trash2, TriangleAlert, Wallet, X, Zap
+  ArrowDown, ArrowLeft, ArrowRight, Camera, ChartColumn, Check, ChevronLeft, ChevronRight, CircleCheck, Download, Eye, EyeOff, Globe, OctagonX,
+  Pencil, Plus, Receipt, RefreshCw, Search, Target, Trash2, TriangleAlert, Upload, Wallet, X
 } from 'lucide-react';
 import {
   baht, daysInYm, nowHM, shiftYm, todayISO, ymLabel, ymOf, TH_MONTHS, TH_MONTHS_SHORT
@@ -35,73 +37,19 @@ function configFromHash() {
   return null;
 }
 
+// ข้อมูลอยู่ในเครื่องของแต่ละคน; การเชื่อมต่อ Google Sheet แบบเดิม (ถ้ามี) ใช้แค่ตอนย้ายข้อมูลเข้าเครื่อง
+const LOCAL = { local: true };
+
 export default function App() {
-  const [cfg, setCfg] = useState(() => configFromHash() || loadConfig());
-  if (!cfg) return <Setup onDone={(c) => { saveConfig(c.demo ? null : c); setCfg(c); }} />;
-  return <Main cfg={cfg} onLogout={() => { saveConfig(null); setCfg(null); }} />;
-}
-
-// ================= ตั้งค่าครั้งแรก =================
-function Setup({ onDone }) {
-  const [url, setUrl] = useState('');
-  const [token, setToken] = useState('');
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    let c = { url: url.trim(), token: token.trim() };
-    // วาง "ลิงก์เชื่อมต่อแอป" ทั้งลิงก์ลงช่องแรกได้เลย
-    const hashAt = c.url.indexOf('#');
-    if (hashAt >= 0) {
-      const p = new URLSearchParams(c.url.slice(hashAt + 1));
-      if (p.get('url') && p.get('token')) c = { url: p.get('url'), token: p.get('token') };
-    }
-    if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(c.url)) {
-      setErr('URL ต้องเป็น https://script.google.com/macros/s/…/exec');
-      return;
-    }
-    setBusy(true);
-    setErr('');
-    try {
-      await fetchAll(c);
-      onDone(c);
-    } catch (ex) {
-      setErr(ex.message || 'เชื่อมต่อไม่สำเร็จ');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="setup">
-      <div className="setup-logo">฿</div>
-      <h1>เงินไปไหน</h1>
-      <p className="muted">บันทึกรายจ่ายอัตโนมัติจากสลิป เชื่อมกับ Google Sheet ของคุณ</p>
-      <div className="tip">
-        <b>วิธีที่ง่ายที่สุด:</b> คัดลอก “ลิงก์เชื่อมต่อแอป” จาก <code>setup()</code> แล้ววางลงช่อง Web App URL ด้านล่าง (ไม่ต้องกรอก Token) แล้วกดเชื่อมต่อ
-      </div>
-      <form onSubmit={submit} className="form">
-        <label>Web App URL หรือ ลิงก์เชื่อมต่อแอป
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="วางลิงก์ที่นี่" inputMode="url" autoCapitalize="off" autoCorrect="off" />
-        </label>
-        {!url.includes('#url=') && (
-          <label>API Token
-            <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="xxxxxxxx-xxxx-…" autoCapitalize="off" autoCorrect="off" />
-          </label>
-        )}
-        {err && <p className="error">{err}</p>}
-        <button className="btn primary" disabled={busy}>{busy ? 'กำลังเชื่อมต่อ…' : 'เชื่อมต่อ'}</button>
-        <button type="button" className="btn ghost" onClick={() => onDone({ demo: true })}>ลองด้วยข้อมูลตัวอย่าง</button>
-      </form>
-    </div>
-  );
+  const [legacy, setLegacy] = useState(() => configFromHash() || loadConfig());
+  return <Main cfg={LOCAL} legacy={legacy} forgetLegacy={() => { saveConfig(null); setLegacy(null); }} />;
 }
 
 // ================= โครงหลัก + แท็บด้านล่าง =================
 // ---- แคชข้อมูลในเครื่อง: เปิดแอปแล้วเห็นทันที ----
 const DATA_KEY = 'slip-tracker:data';
 function readCache(cfg) {
+  if (cfg.local) return { data: listLocal(), at: Date.now() };
   if (cfg.demo) return null;
   try {
     const c = JSON.parse(localStorage.getItem(DATA_KEY));
@@ -109,7 +57,7 @@ function readCache(cfg) {
   } catch { return null; }
 }
 function writeCache(cfg, data) {
-  if (cfg.demo) return;
+  if (cfg.demo || cfg.local) return;
   try { localStorage.setItem(DATA_KEY, JSON.stringify({ url: cfg.url, at: Date.now(), data })); } catch { /* full */ }
 }
 
@@ -192,7 +140,7 @@ function usePullToRefresh(onRefresh, enabled) {
   return ref;
 }
 
-function Main({ cfg, onLogout }) {
+function Main({ cfg, legacy, forgetLegacy }) {
   const cached = useMemo(() => readCache(cfg), [cfg]);
   const [data, setDataRaw] = useState(cached?.data || null);
   const [err, setErr] = useState('');
@@ -209,9 +157,12 @@ function Main({ cfg, onLogout }) {
   const [uploading, setUploading] = useState(null); // {done,total}
   const [addMenu, setAddMenu] = useState(false); // ปุ่ม + : บันทึกเอง / จากสลิป
 
-  const onPickFiles = async (e) => {
+  const onPickFiles = (e) => {
     const files = [...(e.target.files || [])];
     e.target.value = '';
+    ingestFiles(files);
+  };
+  const ingestFiles = async (files) => {
     if (!files.length) return;
     setUploading({ done: 0, total: files.length });
     try {
@@ -251,6 +202,13 @@ function Main({ cfg, onLogout }) {
   }, [cfg, setData]);
 
   useEffect(() => { reload(); }, [reload]);
+  // Android: แชร์สลิปจากแอปธนาคาร/แกลเลอรีเข้าแอป → service worker เก็บรูปไว้ แล้วเปิด ?shared=1
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has('shared')) return;
+    history.replaceState(null, '', location.pathname);
+    takeSharedFiles().then(ingestFiles).catch((ex) => setErr('รับสลิปที่แชร์มาไม่สำเร็จ: ' + ex.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // สลับกลับมาที่แอป → โหลดใหม่เบื้องหลัง (ไม่เกินทุก 20 วินาที)
   useEffect(() => {
     const onVis = () => document.visibilityState === 'visible' && Date.now() - lastFetch.current > 20000 && reload();
@@ -300,7 +258,8 @@ function Main({ cfg, onLogout }) {
         <BudgetTab model={model} onEdit={(b) => setSheet({ kind: 'budget', ...b })} />
       )}
       {data && tab === 'wallets' && (
-        <WalletsTab model={model} cfg={cfg} onLogout={onLogout} onSaveOwners={(names) => save('setOwners', { names })}
+        <WalletsTab model={model} cfg={cfg} legacy={legacy} forgetLegacy={forgetLegacy}
+          onImported={(n) => { reload(); setToast(`นำเข้า ${n} รายการ`); }} onSaveOwners={(names) => save('setOwners', { names })}
           onEdit={(w) => setSheet({ kind: 'wallet', ...w })}
           onPick={(w) => { setWallet(w); setTab('tx'); }} />
       )}
@@ -567,7 +526,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
         <div className="empty">
           <div className="empty-icon" aria-hidden="true">{needle ? <Search size={40} /> : <Receipt size={40} />}</div>
           <p>{needle ? `ไม่พบ “${q}”` : `ยังไม่มีรายการใน${ymLabel(ym)}`}</p>
-          {!needle && <p className="muted small">จ่ายเงินแล้วปิดแอปธนาคาร รายการจะเข้ามาเอง<br />หรือกดปุ่ม + ด้านล่างเพื่อบันทึกเอง</p>}
+          {!needle && <p className="muted small">กดปุ่ม + แล้วเลือก “จากสลิป” แอปจะอ่านสลิปให้เอง<br />Android: แชร์สลิปจากแอปธนาคารมาที่ “เงินไปไหน” ได้เลย</p>}
           {!needle && <button className="btn primary with-icon" onClick={pickSlips}><Camera size={18} /> เลือกสลิปจากรูปภาพ</button>}
         </div>
       )}
@@ -737,7 +696,7 @@ function BudgetCard({ name, total, budget, spent, daysLeft, big, onClick }) {
 }
 
 // ================= แท็บ: บัญชี =================
-function WalletsTab({ model, cfg, onLogout, onEdit, onPick, onSaveOwners }) {
+function WalletsTab({ model, cfg, legacy, forgetLegacy, onImported, onEdit, onPick, onSaveOwners }) {
   return (
     <>
       <header className="page-head"><h1>บัญชีของฉัน</h1></header>
@@ -766,13 +725,7 @@ function WalletsTab({ model, cfg, onLogout, onEdit, onPick, onSaveOwners }) {
 
       <OwnerCard owners={model.owners} onSave={(names) => onSaveOwners(names)} demo={cfg.demo} />
 
-      <ShortcutsCard cfg={cfg} />
-
-      <section className="card settings">
-        <h2>ตั้งค่า</h2>
-        <p className="muted small">{cfg.demo ? 'กำลังใช้ข้อมูลตัวอย่าง' : 'เชื่อมต่อกับ Google Sheet แล้ว'}</p>
-        <button className="btn ghost danger-text" onClick={onLogout}>{cfg.demo ? 'ออกจากโหมดตัวอย่าง' : 'ตั้งค่าการเชื่อมต่อใหม่'}</button>
-      </section>
+      <DataCard legacy={legacy} forgetLegacy={forgetLegacy} onImported={onImported} />
     </>
   );
 }
@@ -795,46 +748,56 @@ function OwnerCard({ owners, onSave, demo }) {
 }
 
 // ================= ติดตั้ง iOS Shortcuts =================
-const SHORTCUTS = [
-  { name: 'ดึงสลิป', desc: 'แตะจากหน้าจอโฮม → ตรวจ 250 รูปล่าสุด บันทึกเฉพาะสลิปเดือนนี้' }
-];
+// ================= ข้อมูลในเครื่อง: สำรอง / กู้คืน / ย้ายจาก Google Sheet =================
+async function saveFile(name, text) {
+  const file = new File([text], name, { type: 'application/json' });
+  // มือถือ: เปิดแผ่นแชร์ให้เลือก "บันทึกลงไฟล์" / Drive / LINE ได้
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
 
-function ShortcutsCard({ cfg }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(cfg.token);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch { /* ignore */ }
+function DataCard({ legacy, forgetLegacy, onImported }) {
+  const fileIn = useRef(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const restore = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try { onImported(importData(JSON.parse(await f.text()))); setMsg(''); }
+    catch { setMsg('ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอป'); }
   };
+  const migrate = async () => {
+    setBusy(true);
+    setMsg('');
+    try { onImported(importData(await fetchAll(legacy))); forgetLegacy(); }
+    catch (ex) { setMsg('ย้ายไม่สำเร็จ: ' + ex.message); }
+    finally { setBusy(false); }
+  };
+
   return (
     <section className="card">
-      <h2>ติดตั้ง Shortcut บน iPhone</h2>
-      <ol className="steps">
-        <li>
-          กดคัดลอก Token ก่อน
-          {cfg.demo
-            ? <span className="muted small"> (เชื่อมต่อ Google Sheet ก่อนจึงจะมี Token)</span>
-            : <button className="btn primary small-btn" onClick={copy}>{copied ? <><Check size={14} /> คัดลอกแล้ว</> : <><Copy size={14} /> คัดลอก Token</>}</button>}
-        </li>
-        <li>แตะชื่อ Shortcut ด้านล่าง → <b>เพิ่ม Shortcut</b> → วาง Token ในช่องที่ถาม</li>
-      </ol>
-      <ul className="sc-list">
-        {SHORTCUTS.map((s) => (
-          <li key={s.name}>
-            <a className="sc-item" href={`./shortcuts/${encodeURIComponent(s.name)}.shortcut`}>
-              <span className="sc-icon" aria-hidden="true"><Zap size={20} /></span>
-              <span className="tx-main">
-                <span className="tx-name">{s.name}{s.star && <span className="status good"> แนะนำ</span>}</span>
-                <span className="tx-sub">{s.desc}</span>
-              </span>
-              <Download size={18} className="muted" aria-hidden="true" />
-            </a>
-          </li>
-        ))}
-      </ul>
-      <p className="muted small">วาง “ดึงสลิป” บนหน้าจอโฮม: แอป Shortcuts → กดค้างที่ ดึงสลิป → แชร์ → เพิ่มไปยังหน้าจอโฮม</p>
+      <h2>ข้อมูลของฉัน</h2>
+      <p className="muted small">ข้อมูลเก็บอยู่ในเครื่องนี้เท่านั้น ไม่มีใครเห็น ถ้าลบแอปหรือล้างข้อมูลเบราว์เซอร์จะหายไป — สำรองไว้เป็นระยะ หรือใช้ย้ายไปเครื่องใหม่</p>
+      {legacy?.url && (
+        <div className="tip">
+          มีข้อมูลเดิมใน Google Sheet
+          <button className="btn primary wide with-icon" onClick={migrate} disabled={busy}><Download size={18} /> {busy ? 'กำลังย้าย…' : 'ย้ายข้อมูลมาเก็บในเครื่องนี้'}</button>
+        </div>
+      )}
+      <div className="row2">
+        <button className="btn ghost with-icon" onClick={() => saveFile(`เงินไปไหน-สำรอง-${todayISO()}.json`, exportBackup())}><Download size={18} /> สำรองข้อมูล</button>
+        <button className="btn ghost with-icon" onClick={() => fileIn.current?.click()}><Upload size={18} /> กู้คืน</button>
+      </div>
+      <input ref={fileIn} type="file" accept="application/json,.json" hidden onChange={restore} />
+      {msg && <p className="error">{msg}</p>}
     </section>
   );
 }

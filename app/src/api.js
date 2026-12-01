@@ -3,6 +3,7 @@
 // POST {token, action:'add'|'update'|'delete', …}   (ใช้ text/plain เพื่อเลี่ยง CORS preflight)
 
 import { demoData } from './demo.js';
+import { listLocal, mutateLocal } from './local.js';
 
 const LS_KEY = 'slip-tracker:config';
 
@@ -26,6 +27,7 @@ export function saveConfig(cfg) {
 let demoState = null;
 
 export async function fetchAll(cfg) {
+  if (cfg.local) return listLocal();
   if (cfg.demo) {
     if (!demoState) demoState = demoData();
     return structuredClone(demoState);
@@ -38,6 +40,7 @@ export async function fetchAll(cfg) {
 }
 
 export async function mutate(cfg, action, payload) {
+  if (cfg.local) return mutateLocal(action, payload);
   if (cfg.demo) return demoMutate(action, payload);
   const res = await fetch(cfg.url, {
     method: 'POST',

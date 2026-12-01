@@ -1,6 +1,7 @@
 // เลือกรูปสลิปจากเครื่อง → ย่อรูป → ส่งให้ Apps Script อ่านด้วย Google Drive OCR (ฟรี)
 // กันซ้ำฝั่งเครื่อง: จำ hash ของรูปที่ส่งสำเร็จแล้ว จะไม่ส่งรูปเดิมซ้ำ (server กันซ้ำอีกชั้น)
 import { mutate } from './api.js';
+import { ocrImage } from './ocr.js';
 
 const SENT_KEY = 'slip-tracker:sent-images';
 const MAX_SIDE = 1600;
@@ -61,7 +62,12 @@ export async function uploadSlips(cfg, files, onProgress) {
     while (queue.length) {
       const { f, hash } = queue.shift();
       try {
-        if (cfg.demo) {
+        if (cfg.local) {
+          const text = await ocrImage(f);
+          const res = await mutate(cfg, 'ingest', { text });
+          tally[res.status] !== undefined ? tally[res.status]++ : tally.failed++;
+          sent.add(hash);
+        } else if (cfg.demo) {
           await new Promise((r) => setTimeout(r, 600));
           tally.unparsed++;
         } else {
