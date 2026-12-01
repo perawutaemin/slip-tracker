@@ -31,33 +31,33 @@ function niceMax(v) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
 }
 
-// แท่งมุมบนโค้ง 4px ฐานตรงติดเส้นฐาน
-function barPath(x, y, w, h, r = 4) {
-  if (h <= 0) return '';
-  const rr = Math.min(r, w / 2, h);
-  return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
-}
-
-/** รายจ่ายรายวันในเดือน — single series, hover/tap แสดง tooltip */
+/** รายจ่ายรายวันในเดือน — กราฟเส้น single series, hover/tap แสดง tooltip
+ *  todayDay: ถ้าเป็นเดือนปัจจุบัน วันหลังจากวันนี้จะไม่ถูกวาด (ไม่ใช่ 0) */
 export function DailyChart({ ym, values, todayDay }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
-  const H = 150;
-  const padL = 34, padR = 4, padT = 8, padB = 20;
+  const H = 160;
+  const padL = 34, padR = 8, padT = 10, padB = 20;
   const n = values.length;
+  const shown = todayDay ? Math.min(todayDay, n) : n;
   const plotW = width - padL - padR;
   const plotH = H - padT - padB;
-  const max = niceMax(Math.max(...values, 0));
+  const max = niceMax(Math.max(...values.slice(0, shown), 0));
   const slot = plotW / n;
-  const gap = 2;
-  const bw = Math.max(2, slot - gap);
   const ticks = [0, max / 2, max];
   const [, m] = ym.split('-').map(Number);
+  const xOf = (i) => padL + (i + 0.5) * slot;
+  const yOf = (v) => padT + plotH - (v / max) * plotH;
+  const base = padT + plotH;
+
+  const pts = values.slice(0, shown).map((v, i) => [xOf(i), yOf(v)]);
+  const linePath = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+  const areaPath = pts.length ? `${linePath}L${pts[pts.length - 1][0].toFixed(1)},${base}L${pts[0][0].toFixed(1)},${base}Z` : '';
 
   const pick = (clientX) => {
     const rect = ref.current.getBoundingClientRect();
-    const i = Math.floor((clientX - rect.left - padL) / slot);
-    setHover(i >= 0 && i < n ? i : null);
+    const i = Math.round((clientX - rect.left - padL) / slot - 0.5);
+    setHover(i >= 0 && i < shown ? i : null);
   };
 
   return (
@@ -72,7 +72,7 @@ export function DailyChart({ ym, values, todayDay }) {
         onPointerLeave={() => setHover(null)}
       >
         {ticks.map((t) => {
-          const y = padT + plotH - (t / max) * plotH;
+          const y = yOf(t);
           return (
             <g key={t}>
               <line x1={padL} x2={width - padR} y1={y} y2={y} className={t === 0 ? 'axis' : 'grid'} />
@@ -80,19 +80,17 @@ export function DailyChart({ ym, values, todayDay }) {
             </g>
           );
         })}
-        {values.map((v, i) => {
-          const h = (v / max) * plotH;
-          const x = padL + i * slot + gap / 2;
-          return (
-            <path
-              key={i}
-              d={barPath(x, padT + plotH - h, bw, h)}
-              className={'bar' + (hover !== null && hover !== i ? ' dim' : '')}
-            />
-          );
-        })}
+        {areaPath && <path d={areaPath} className="area" />}
+        {linePath && <path d={linePath} className="line" />}
+        {pts.length === 1 && <circle cx={pts[0][0]} cy={pts[0][1]} r={3} className="dot" />}
+        {hover !== null && (
+          <>
+            <line x1={xOf(hover)} x2={xOf(hover)} y1={padT} y2={base} className="guide" />
+            <circle cx={xOf(hover)} cy={yOf(values[hover])} r={4.5} className="dot" />
+          </>
+        )}
         {[1, 8, 15, 22, n].map((d) => (
-          <text key={d} x={padL + (d - 0.5) * slot} y={H - 4} className={'tick' + (d === todayDay ? ' strong' : '')} textAnchor="middle">
+          <text key={d} x={xOf(d - 1)} y={H - 4} className={'tick' + (d === todayDay ? ' strong' : '')} textAnchor="middle">
             {d}
           </text>
         ))}
@@ -100,7 +98,7 @@ export function DailyChart({ ym, values, todayDay }) {
       {hover !== null && (
         <div
           className="tooltip"
-          style={{ left: Math.min(Math.max(padL + (hover + 0.5) * slot, 60), width - 60) }}
+          style={{ left: Math.min(Math.max(xOf(hover), 60), width - 60) }}
         >
           <div className="tt-label">{hover + 1} {TH_MONTHS_SHORT[m - 1]}</div>
           <div className="tt-value">{baht(values[hover])}</div>

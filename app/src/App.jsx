@@ -11,7 +11,8 @@ import {
   baht, daysInYm, nowHM, shiftYm, todayISO, ymLabel, ymOf, TH_MONTHS, TH_MONTHS_SHORT
 } from './format.js';
 
-const TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
+// แอปแสดงเฉพาะรายจ่าย; 'รายรับ' ยังมีในข้อมูลเก่าและใช้คำนวณยอดบัญชี แต่ไม่ให้เลือก/ไม่แสดงในรายการ
+const TYPES = ['รายจ่าย', 'โอนระหว่างบัญชี'];
 const PROTECTED_CATS = ['อื่นๆ', 'โอนระหว่างบัญชี', 'รายรับอื่นๆ'];
 const TH_DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 const sum = (a) => a.reduce((s, t) => s + t.amount, 0);
@@ -76,7 +77,7 @@ function Setup({ onDone }) {
     <div className="setup">
       <div className="setup-logo">฿</div>
       <h1>เงินไปไหน</h1>
-      <p className="muted">บันทึกรายรับรายจ่ายอัตโนมัติจากสลิป เชื่อมกับ Google Sheet ของคุณ</p>
+      <p className="muted">บันทึกรายจ่ายอัตโนมัติจากสลิป เชื่อมกับ Google Sheet ของคุณ</p>
       <div className="tip">
         <b>วิธีที่ง่ายที่สุด:</b> คัดลอก “ลิงก์เชื่อมต่อแอป” จาก <code>setup()</code> แล้ววางลงช่อง Web App URL ด้านล่าง (ไม่ต้องกรอก Token) แล้วกดเชื่อมต่อ
       </div>
@@ -476,12 +477,11 @@ function SwipeRow({ children, onDelete }) {
 
 function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen, onDelete, pickSlips }) {
   const [q, setQ] = useState('');
-  const all = monthOf(model, ym, wallet);
+  const all = monthOf(model, ym, wallet).filter((t) => t.type !== 'รายรับ');
   const needle = q.trim().toLowerCase();
   const list = needle
     ? all.filter((t) => [t.counterparty, t.category, t.account, label(t.account), String(t.amount)].join(' ').toLowerCase().includes(needle))
     : all;
-  const inflow = sum(all.filter((t) => t.type === 'รายรับ'));
   const outflow = sum(all.filter((t) => t.type === 'รายจ่าย'));
   const balance = wallet ? model.wallets.find((w) => w.name === wallet)?.balance ?? 0 : model.total;
   const isCur = ym === ymOf(todayISO());
@@ -524,10 +524,6 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
           <span className="muted small">{isCur ? 'เดือนนี้ใช้ไป' : `ใช้ไปใน${ymLabel(ym)}`}</span>
           <b className="neg">{baht(outflow)}</b>
         </div>
-        <div className="glance-item">
-          <span className="muted small">รายรับ</span>
-          <b className="pos">{baht(inflow)}</b>
-        </div>
         {budget > 0 && (
           <button className="glance-budget" onClick={goBudget}>
             <span className="track"><span className={'fill ' + st.cls} style={{ width: `${Math.min(100, Math.max(1.5, (outflow / budget) * 100))}%` }} /></span>
@@ -560,7 +556,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
       {groups.map((g) => {
         const [y, m, d] = g.date.split('-').map(Number);
         const dow = new Date(y, m - 1, d).getDay();
-        const dayNet = g.items.reduce((s, t) => s + signed(t), 0);
+        const daySpent = sum(g.items.filter((t) => t.type === 'รายจ่าย'));
         return (
           <section key={g.date} className="card day">
             <div className="day-head">
@@ -569,7 +565,7 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
                 <span>{g.date === todayISO() ? 'วันนี้' : `วัน${TH_DAYS[dow]}`}</span>
                 <span className="muted small">{TH_MONTHS[m - 1]} {y + 543}</span>
               </span>
-              <b className="day-total">{dayNet < 0 ? '−' : '+'}{baht(Math.abs(dayNet))}</b>
+              <b className="day-total">−{baht(daySpent)}</b>
             </div>
             <ul>
               {g.items.map((t) => (
@@ -583,8 +579,8 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
                         {[t.counterparty ? (t.note ? `${t.category}: ${t.note}` : t.category) : (t.note ? t.category : null), wallet ? null : label(t.account), t.time].filter(Boolean).join(' · ')}
                       </span>
                     </span>
-                    <span className={'tx-amt ' + (t.type === 'รายรับ' ? 'pos' : t.type === 'รายจ่าย' ? 'neg' : 'muted')}>
-                      {t.type === 'รายรับ' ? '+' : '−'}{baht(t.amount)}
+                    <span className={'tx-amt ' + (t.type === 'รายจ่าย' ? 'neg' : 'muted')}>
+                      −{baht(t.amount)}
                     </span>
                   </button>
                 </SwipeRow>
@@ -601,11 +597,8 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
 // ================= แท็บ: รายงาน =================
 function ReportTab({ model, ym, setYm, wallet }) {
   const [catFilter, setCatFilter] = useState(null);
-  const list = monthOf(model, ym, wallet);
-  const expense = list.filter((t) => t.type === 'รายจ่าย');
-  const income = list.filter((t) => t.type === 'รายรับ');
+  const expense = monthOf(model, ym, wallet).filter((t) => t.type === 'รายจ่าย');
   const exp = sum(expense);
-  const inc = sum(income);
   const days = daysInYm(ym);
   const daily = Array(days).fill(0);
   expense.forEach((t) => { daily[Number(t.date.slice(8, 10)) - 1] += t.amount; });
@@ -629,15 +622,11 @@ function ReportTab({ model, ym, setYm, wallet }) {
       {wallet && <p className="muted small center">เฉพาะบัญชี {label(wallet)}</p>}
 
       <section className="card">
-        <div className="muted small">รายรับสุทธิ</div>
-        <div className={'hero-num' + (inc - exp < 0 ? ' neg' : ' pos')}>{inc - exp < 0 ? '−' : '+'}{baht(Math.abs(inc - exp))}</div>
-        <div className="compare">
-          <CompareBar label="รายรับ" value={inc} max={Math.max(inc, exp)} cls="pos" />
-          <CompareBar label="รายจ่าย" value={exp} max={Math.max(inc, exp)} cls="neg" />
-        </div>
+        <div className="muted small">รายจ่ายทั้งเดือน</div>
+        <div className="hero-num neg">{baht(exp)}</div>
         <div className="stats">
           <div><span className="muted">เฉลี่ยต่อวัน</span><b>{baht(Math.round(exp / Math.max(1, elapsed)))}</b></div>
-          <div><span className="muted">จำนวนรายการ</span><b>{list.length}</b></div>
+          <div><span className="muted">จำนวนรายการ</span><b>{expense.length}</b></div>
         </div>
       </section>
 
@@ -658,22 +647,7 @@ function ReportTab({ model, ym, setYm, wallet }) {
         )}
       </section>
 
-      {income.length > 0 && (
-        <section className="card">
-          <h2>รายรับตามหมวด</h2>
-          <CategoryBars rows={byCat(income)} total={inc} active={null} onPick={() => {}} />
-        </section>
-      )}
     </>
-  );
-}
-
-function CompareBar({ label, value, max, cls }) {
-  return (
-    <div className="cmp">
-      <div className="cmp-head"><span>{label}</span><b className={cls}>{baht(value)}</b></div>
-      <span className="track"><span className={'fill ' + cls} style={{ width: `${max ? Math.max(1.5, (value / max) * 100) : 0}%` }} /></span>
-    </div>
   );
 }
 
@@ -907,7 +881,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
   return (
     <Sheet onClose={onClose} title={isNew ? 'เพิ่มรายการ' : 'แก้ไขรายการ'} busy={busy} onSubmit={submit}>
       <div className="seg">
-        {TYPES.map((t) => (
+        {(f.type === 'รายรับ' ? [...TYPES, 'รายรับ'] : TYPES).map((t) => (
           <button type="button" key={t} className={f.type === t ? 'on' : ''} onClick={() => setF({ ...f, type: t, category: t === 'รายรับ' ? 'รายรับอื่นๆ' : t === 'โอนระหว่างบัญชี' ? 'โอนระหว่างบัญชี' : f.category })}>{t}</button>
         ))}
       </div>

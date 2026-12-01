@@ -115,8 +115,10 @@ h2 { font-size: 15px; font-weight: 650; margin: 0 0 12px; color: var(--ink); dis
 .chart .axis { stroke: var(--axis); stroke-width: 1; }
 .chart .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart .tick.strong { fill: var(--ink); font-weight: 600; }
-.chart .bar { fill: var(--series); transition: opacity 0.12s; }
-.chart .bar.dim { opacity: 0.35; }
+.chart .line { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area { fill: var(--wash); }
+.chart .guide { stroke: var(--axis); stroke-width: 1; }
+.chart .dot { fill: var(--series); stroke: var(--surface); stroke-width: 2; }
 .tooltip {
   position: absolute; top: -6px; transform: translateX(-50%);
   background: var(--ink); color: var(--page); border-radius: 8px; padding: 4px 10px;
@@ -261,9 +263,6 @@ label input {
 .page-head { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px 0 12px; }
 .page-head h1 { font-size: 18px; margin: 0; }
 
-.compare { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
-.cmp-head { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
-.cmp-head b { font-variant-numeric: tabular-nums; }
 .fill.pos { background: var(--pos); }
 .fill.neg { background: var(--neg); }
 .fill.good { background: var(--good); }
