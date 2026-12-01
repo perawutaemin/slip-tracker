@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll, loadConfig, mutate, saveConfig } from './api.js';
-import { CatIcon, CategoryBars, DailyChart } from './charts.jsx';
+import { CatIcon, CategoryBars, CategoryTiles, DailyChart } from './charts.jsx';
 import { WalletLogo } from './logos.jsx';
 import { summarize, uploadSlips } from './upload.js';
 import {
@@ -374,6 +374,12 @@ function buildModel(data) {
   };
 }
 
+function byCategory(arr) {
+  const m = {};
+  arr.forEach((t) => { const c = t.category || 'อื่นๆ'; m[c] = (m[c] || 0) + t.amount; });
+  return Object.entries(m).map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
+}
+
 function monthOf(model, ym, wallet) {
   return model.tx.filter((t) => ymOf(t.date) === ym && (!wallet || t.account === wallet));
 }
@@ -535,6 +541,8 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
         )}
       </section>
 
+      <CategoryTiles rows={byCategory(all.filter((t) => t.type === 'รายจ่าย'))} onPick={setQ} />
+
       <MonthTabs ym={ym} setYm={setYm} />
 
       <div className="search">
@@ -602,11 +610,6 @@ function ReportTab({ model, ym, setYm, wallet }) {
   const days = daysInYm(ym);
   const daily = Array(days).fill(0);
   expense.forEach((t) => { daily[Number(t.date.slice(8, 10)) - 1] += t.amount; });
-  const byCat = (arr) => {
-    const m = {};
-    arr.forEach((t) => { const c = t.category || 'อื่นๆ'; m[c] = (m[c] || 0) + t.amount; });
-    return Object.entries(m).map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
-  };
   const cur = ymOf(todayISO());
   const isCur = ym === cur;
   const elapsed = isCur ? Number(todayISO().slice(8, 10)) : days;
@@ -623,7 +626,7 @@ function ReportTab({ model, ym, setYm, wallet }) {
 
       <section className="card">
         <div className="muted small">รายจ่ายทั้งเดือน</div>
-        <div className="hero-num neg">{baht(exp)}</div>
+        <div className="hero-num">{baht(exp)}</div>
         <div className="stats">
           <div><span className="muted">เฉลี่ยต่อวัน</span><b>{baht(Math.round(exp / Math.max(1, elapsed)))}</b></div>
           <div><span className="muted">จำนวนรายการ</span><b>{expense.length}</b></div>
@@ -637,7 +640,7 @@ function ReportTab({ model, ym, setYm, wallet }) {
 
       <section className="card">
         <h2>รายจ่ายตามหมวด</h2>
-        <CategoryBars rows={byCat(expense)} total={exp} active={catFilter} onPick={setCatFilter} />
+        <CategoryBars rows={byCategory(expense)} total={exp} active={catFilter} onPick={setCatFilter} />
         {catFilter && (
           <ul className="mini-list">
             {filtered.sort((a, b) => b.amount - a.amount).slice(0, 8).map((t) => (

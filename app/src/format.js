@@ -42,4 +42,4 @@ export const dayLabel = (iso) => {
 const nf = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 });
 const nf0 = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 0 });
 export const baht = (n) => (n < 0 ? `−฿${nf.format(-n)}` : `฿${nf.format(n)}`);
-export const bahtShort = (n) => (n >= 1000 ? `${nf0.format(n / 1000)}k` : nf0.format(n));
+export const bahtShort = (n) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : nf0.format(n));

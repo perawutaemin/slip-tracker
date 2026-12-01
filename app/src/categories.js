@@ -5,22 +5,22 @@ import {
 } from 'lucide-react';
 
 const META = {
-  'อาหาร/ของใช้': [Utensils, '#eb6834'],
-  'อาหาร': [Utensils, '#eb6834'],
-  'เดินทาง/เดลิเวอรี': [Bike, '#1baf7a'],
-  'เดินทาง': [TrainFront, '#1baf7a'],
-  'น้ำมัน': [Fuel, '#e34948'],
-  'ช้อปปิ้ง': [ShoppingBag, '#e87ba4'],
-  'บันเทิง': [Clapperboard, '#6250d6'],
-  'ค่าน้ำค่าไฟ': [Lightbulb, '#eda100'],
-  'โทรศัพท์/เน็ต': [Wifi, '#2a78d6'],
-  'สุขภาพ': [HeartPulse, '#008300'],
-  'การศึกษา': [BookOpen, '#2a78d6'],
-  'ที่พัก': [House, '#eda100'],
+  'อาหาร/ของใช้': [Utensils, '#ff7a00'],
+  'อาหาร': [Utensils, '#ff7a00'],
+  'เดินทาง/เดลิเวอรี': [Bike, '#1e9bf0'],
+  'เดินทาง': [TrainFront, '#1e9bf0'],
+  'น้ำมัน': [Fuel, '#8b5cf6'],
+  'ช้อปปิ้ง': [ShoppingBag, '#ec4899'],
+  'บันเทิง': [Clapperboard, '#16b364'],
+  'ค่าน้ำค่าไฟ': [Lightbulb, '#f59e0b'],
+  'โทรศัพท์/เน็ต': [Wifi, '#06b6d4'],
+  'สุขภาพ': [HeartPulse, '#ef4444'],
+  'การศึกษา': [BookOpen, '#6366f1'],
+  'ที่พัก': [House, '#f97316'],
   'เงินเดือน': [Banknote, '#008300'],
   'รายรับอื่นๆ': [Coins, '#008300'],
   'โอนระหว่างบัญชี': [ArrowLeftRight, '#898781'],
-  'อื่นๆ': [Package, '#898781'],
+  'อื่นๆ': [Package, '#14b8a6'],
   'ไม่ระบุ': [Package, '#898781']
 };
 

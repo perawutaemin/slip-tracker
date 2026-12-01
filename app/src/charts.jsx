@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { baht, bahtShort, TH_MONTHS_SHORT } from './format.js';
 import { catMeta } from './categories.js';
 
@@ -36,7 +36,8 @@ function niceMax(v) {
 export function DailyChart({ ym, values, todayDay }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
-  const H = 160;
+  const gid = 'g' + useId().replace(/:/g, '');
+  const H = 190;
   const padL = 34, padR = 8, padT = 10, padB = 20;
   const n = values.length;
   const shown = todayDay ? Math.min(todayDay, n) : n;
@@ -80,7 +81,14 @@ export function DailyChart({ ym, values, todayDay }) {
             </g>
           );
         })}
-        {areaPath && <path d={areaPath} className="area" />}
+        <defs>
+          <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--series)" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="var(--series)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {hover !== null && <rect x={xOf(hover) - slot / 2} y={padT} width={slot} height={plotH} className="band" />}
+        {areaPath && <path d={areaPath} fill={`url(#${gid})`} />}
         {linePath && <path d={linePath} className="line" />}
         {pts.length === 1 && <circle cx={pts[0][0]} cy={pts[0][1]} r={3} className="dot" />}
         {hover !== null && (
@@ -100,39 +108,63 @@ export function DailyChart({ ym, values, todayDay }) {
           className="tooltip"
           style={{ left: Math.min(Math.max(xOf(hover), 60), width - 60) }}
         >
-          <div className="tt-label">{hover + 1} {TH_MONTHS_SHORT[m - 1]}</div>
           <div className="tt-value">{baht(values[hover])}</div>
+          <div className="tt-label">{hover + 1} {TH_MONTHS_SHORT[m - 1]}</div>
         </div>
       )}
     </div>
   );
 }
 
-/** รายจ่ายแยกหมวด — แท่งแนวนอน เรียงจากมากไปน้อย แตะเพื่อกรองรายการ */
+/** การ์ดหมวดสีสด (หน้าแรก) — แตะเพื่อค้นหารายการในหมวดนั้น */
+export function CategoryTiles({ rows, onPick }) {
+  if (!rows.length) return null;
+  return (
+    <div className="tiles">
+      {rows.slice(0, 4).map((r) => {
+        const { Icon, color } = catMeta(r.category);
+        return (
+          <button key={r.category} className="tile" style={{ '--c': color }} onClick={() => onPick(r.category)}>
+            <span className="tile-icon"><Icon size={18} strokeWidth={2.2} /></span>
+            <span className="tile-name">{r.category}</span>
+            <b className="tile-amt">{baht(r.amount)}</b>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** รายจ่ายแยกหมวด — แถบสีซ้อนตามสัดส่วน + การ์ดหมวด แตะเพื่อกรองรายการ */
 export function CategoryBars({ rows, total, active, onPick }) {
   if (!rows.length) return <p className="muted small">ยังไม่มีรายจ่ายในเดือนนี้</p>;
-  const max = rows[0].amount;
   return (
-    <ul className="catbars">
-      {rows.map((r) => (
-        <li key={r.category}>
-          <button
-            className={'catbar' + (active === r.category ? ' active' : '') + (active && active !== r.category ? ' dim' : '')}
-            onClick={() => onPick(active === r.category ? null : r.category)}
-            aria-pressed={active === r.category}
-          >
-            <span className="catbar-head">
-              <span className="catbar-name"><CatIcon name={r.category} size={24} /> {r.category}</span>
-              <span className="catbar-val">
-                {baht(r.amount)} <span className="muted">· {Math.round((r.amount / total) * 100)}%</span>
-              </span>
-            </span>
-            <span className="track">
-              <span className="fill" style={{ width: `${Math.max(1.5, (r.amount / max) * 100)}%` }} />
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <div className="stack" aria-hidden="true">
+        {rows.map((r) => (
+          <span key={r.category} className={active && active !== r.category ? 'dim' : ''}
+            style={{ flexGrow: r.amount, background: catMeta(r.category).color }} />
+        ))}
+      </div>
+      <ul className="catcards">
+        {rows.map((r) => {
+          const { Icon, color } = catMeta(r.category);
+          return (
+            <li key={r.category}>
+              <button
+                className={'catcard' + (active === r.category ? ' active' : '') + (active && active !== r.category ? ' dim' : '')}
+                style={{ '--c': color }}
+                onClick={() => onPick(active === r.category ? null : r.category)}
+                aria-pressed={active === r.category}
+              >
+                <span className="catcard-name"><Icon size={15} strokeWidth={2.4} /> {r.category}</span>
+                <b>{baht(r.amount)}</b>
+                <span className="muted tiny">{Math.round((r.amount / total) * 100)}% ของทั้งเดือน</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
