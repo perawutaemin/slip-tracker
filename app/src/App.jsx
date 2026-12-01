@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll, loadConfig, mutate, saveConfig } from './api.js';
-import { CatIcon, CategoryBars, CategoryTiles, DailyChart } from './charts.jsx';
+import { CatIcon, CategoryBars, CategoryTiles, DailyChart, Money } from './charts.jsx';
 import { WalletLogo } from './logos.jsx';
 import { summarize, uploadSlips } from './upload.js';
 import {
-  ArrowDown, Camera, ChartColumn, Check, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, Globe, OctagonX,
+  ArrowDown, ArrowLeft, ArrowRight, Camera, ChartColumn, Check, ChevronLeft, ChevronRight, CircleCheck, Copy, Download, Eye, EyeOff, Globe, OctagonX,
   Pencil, Plus, Receipt, RefreshCw, Search, Target, Trash2, TriangleAlert, Wallet, X, Zap
 } from 'lucide-react';
 import {
@@ -207,6 +207,7 @@ function Main({ cfg, onLogout }) {
   const pending = useRef(0);
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(null); // {done,total}
+  const [addMenu, setAddMenu] = useState(false); // ปุ่ม + : บันทึกเอง / จากสลิป
 
   const onPickFiles = async (e) => {
     const files = [...(e.target.files || [])];
@@ -307,11 +308,19 @@ function Main({ cfg, onLogout }) {
       <nav className="tabbar">
         <TabBtn id="tx" cur={tab} set={setTab} Icon={Receipt} label="รายการ" />
         <TabBtn id="report" cur={tab} set={setTab} Icon={ChartColumn} label="รายงาน" />
-        <button className="tab-add" onClick={() => data && setSheet({ kind: 'tx', tx: null })} aria-label="เพิ่มรายการ"><Plus size={28} strokeWidth={2.5} /></button>
+        <button className={'tab-add' + (addMenu ? ' open' : '')} onClick={() => data && setAddMenu((v) => !v)} aria-label="เพิ่มรายการ" aria-expanded={addMenu}><Plus size={28} strokeWidth={2.5} /></button>
         <TabBtn id="budget" cur={tab} set={setTab} Icon={Target} label="งบประมาณ" />
         <TabBtn id="wallets" cur={tab} set={setTab} Icon={Wallet} label="บัญชี" />
       </nav>
 
+      {addMenu && (
+        <div className="add-menu-backdrop" onClick={() => setAddMenu(false)}>
+          <div className="add-menu" onClick={(e) => e.stopPropagation()}>
+            <button className="dock-pill" onClick={() => { setAddMenu(false); setSheet({ kind: 'tx', tx: null }); }}><Pencil size={18} /> บันทึกเอง</button>
+            <button className="dock-pill" onClick={() => { setAddMenu(false); pickSlips(); }}><Camera size={18} /> จากสลิป</button>
+          </div>
+        </div>
+      )}
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onPickFiles} />
       {uploading && (
         <div className="upload-card" role="status">
@@ -494,6 +503,8 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
   const today = sum(all.filter((t) => t.type === 'รายจ่าย' && t.date === todayISO()));
   const budget = !wallet && isCur ? model.budgets['ทั้งหมด'] : 0;
   const st = budget ? budgetStatus(outflow, budget) : null;
+  const [hide, setHide] = useState(() => { try { return localStorage.getItem('slip-tracker:hide') === '1'; } catch { return false; } });
+  const toggleHide = () => setHide((h) => { try { localStorage.setItem('slip-tracker:hide', h ? '0' : '1'); } catch { /* ignore */ } return !h; });
 
   const groups = [];
   list.slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).forEach((t) => {
@@ -509,11 +520,11 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
           <span className="muted small">
             {wallet ? <><WalletLogo name={wallet} size={16} /> {label(wallet)}</> : 'ยอดเงินทุกบัญชี'}
           </span>
-          <span className="home-actions">
-            <button className="pill-btn" onClick={pickSlips}><Camera size={15} /> เพิ่มจากสลิป</button>
-          </span>
+          <button className="circle-btn" onClick={toggleHide} aria-label={hide ? 'แสดงยอดเงิน' : 'ซ่อนยอดเงิน'}>
+            {hide ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
         </div>
-        <div className={'balance-num' + (balance < 0 ? ' neg' : '')}>{baht(balance)}</div>
+        <div className={'balance-num' + (balance < 0 ? ' neg' : '')}><Money v={balance} hide={hide} /></div>
         {updatedAt && <div className="muted tiny">อัปเดต {updatedAt.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })} น.</div>}
       </header>
 
@@ -617,16 +628,20 @@ function ReportTab({ model, ym, setYm, wallet }) {
 
   return (
     <>
-      <header className="page-head">
-        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="เดือนก่อน"><ChevronLeft size={22} /></button>
-        <h1>{ymLabel(ym)}</h1>
-        <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} disabled={isCur} aria-label="เดือนถัดไป"><ChevronRight size={22} /></button>
+      <header className="page-head left">
+        <h1>วิเคราะห์รายจ่าย</h1>
       </header>
       {wallet && <p className="muted small center">เฉพาะบัญชี {label(wallet)}</p>}
 
       <section className="card">
-        <div className="muted small">รายจ่ายทั้งเดือน</div>
-        <div className="hero-num">{baht(exp)}</div>
+        <div className="month-nav">
+          <b>{ymLabel(ym)}</b>
+          <span>
+            <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="เดือนก่อน"><ArrowLeft size={22} /></button>
+            <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} disabled={isCur} aria-label="เดือนถัดไป"><ArrowRight size={22} /></button>
+          </span>
+        </div>
+        <div className="hero-num"><Money v={exp} /> <span className="hero-unit">ใช้ไป</span></div>
         <div className="stats">
           <div><span className="muted">เฉลี่ยต่อวัน</span><b>{baht(Math.round(exp / Math.max(1, elapsed)))}</b></div>
           <div><span className="muted">จำนวนรายการ</span><b>{expense.length}</b></div>

@@ -116,10 +116,19 @@ export function DailyChart({ ym, values, todayDay }) {
   );
 }
 
+/** จำนวนเงินแบบ ฿ ตัวเล็กยกขึ้น เหมือนแอปการเงินทั่วไป */
+export function Money({ v, hide = false }) {
+  const s = baht(v);
+  const i = s.indexOf('฿');
+  return <>{s.slice(0, i)}<span className="cur">฿</span>{hide ? '••••••' : s.slice(i + 1)}</>;
+}
+
 /** การ์ดหมวดสีสด (หน้าแรก) — แตะเพื่อค้นหารายการในหมวดนั้น */
 export function CategoryTiles({ rows, onPick }) {
   if (!rows.length) return null;
   return (
+    <>
+    <h2 className="sec-title">ใช้มากที่สุดเดือนนี้</h2>
     <div className="tiles">
       {rows.slice(0, 4).map((r) => {
         const { Icon, color } = catMeta(r.category);
@@ -127,11 +136,12 @@ export function CategoryTiles({ rows, onPick }) {
           <button key={r.category} className="tile" style={{ '--c': color }} onClick={() => onPick(r.category)}>
             <span className="tile-icon"><Icon size={18} strokeWidth={2.2} /></span>
             <span className="tile-name">{r.category}</span>
-            <b className="tile-amt">{baht(r.amount)}</b>
+            <b className="tile-amt"><Money v={r.amount} /></b>
           </button>
         );
       })}
     </div>
+    </>
   );
 }
 
@@ -158,7 +168,7 @@ export function CategoryBars({ rows, total, active, onPick }) {
                 aria-pressed={active === r.category}
               >
                 <span className="catcard-name"><Icon size={15} strokeWidth={2.4} /> {r.category}</span>
-                <b>{baht(r.amount)}</b>
+                <b><Money v={r.amount} /></b>
                 <span className="muted tiny">{Math.round((r.amount / total) * 100)}% ของทั้งเดือน</span>
               </button>
             </li>
