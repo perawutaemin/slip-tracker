@@ -165,7 +165,8 @@ function Main({ cfg, legacy, forgetLegacy }) {
     if (!files.length) return;
     setUploading({ done: 0, total: files.length });
     try {
-      const t = await uploadSlips(cfg, files, setUploading);
+      // โหมดในเครื่อง: อ่านเสร็จทีละใบก็โชว์รายการจริงแทนแถว skeleton ทันที
+      const t = await uploadSlips(cfg, files, (p) => { setUploading(p); if (cfg.local && p.done) reload(); });
       setToast(summarize(t));
     } catch (ex) {
       setErr('ส่งรูปไม่สำเร็จ: ' + ex.message);
@@ -245,12 +246,13 @@ function Main({ cfg, legacy, forgetLegacy }) {
     <div className="app">
       <div className="ptr" ref={ptrRef} aria-hidden="true"><ArrowDown className="ptr-arrow" size={20} strokeWidth={2.5} /><RefreshCw className="ptr-spin" size={19} strokeWidth={2.5} /></div>
       {err && <div className="banner error">{err} <button onClick={reload}>ลองใหม่</button></div>}
-      {!data && !err && <div className="loading">กำลังโหลด…</div>}
+      {!data && !err && <HomeSkeleton />}
 
       {data && tab === 'tx' && (
         <TransactionsTab model={model} ym={ym} setYm={setYm} wallet={wallet} setWallet={setWallet}
           loading={loading} reload={reload} updatedAt={updatedAt} goBudget={() => setTab('budget')}
           onOpen={(tx) => setSheet({ kind: 'tx', tx })} pickSlips={pickSlips}
+          pendingSlips={uploading ? Math.max(0, uploading.total - uploading.done) : 0}
           onDelete={(tx) => save('delete', { key: tx.key }).catch((ex) => setErr(ex.message))} />
       )}
       {data && tab === 'report' && <ReportTab model={model} ym={ym} setYm={setYm} wallet={wallet} />}
@@ -281,7 +283,8 @@ function Main({ cfg, legacy, forgetLegacy }) {
         </div>
       )}
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onPickFiles} />
-      {uploading && (
+      {/* หน้ารายการมีแถว skeleton บอกอยู่แล้ว — การ์ดนี้ไว้ให้เห็นความคืบหน้าตอนอยู่แท็บอื่น */}
+      {uploading && tab !== 'tx' && (
         <div className="upload-card" role="status">
           <div className="upload-head">
             <span className="spinner" aria-hidden="true" />
@@ -449,7 +452,36 @@ function SwipeRow({ children, onDelete }) {
   );
 }
 
-function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen, onDelete, pickSlips }) {
+// ---- Skeleton: กล่องเทาวิบวับจองที่ไว้ระหว่างรอข้อมูล ----
+function TxSkeleton({ rows = 3, label }) {
+  return (
+    <section className="card day" aria-busy="true" aria-label={label || 'กำลังโหลด'}>
+      {label && <div className="day-head skel-head"><span className="spinner" aria-hidden="true" /><span className="muted small">{label}</span></div>}
+      <ul>
+        {Array.from({ length: rows }, (_, i) => (
+          <li key={i} className="tx skel-row" aria-hidden="true">
+            <span className="skel skel-circle" />
+            <span className="tx-main"><span className="skel skel-line" style={{ width: `${62 - i * 7}%` }} /><span className="skel skel-line short" /></span>
+            <span className="skel skel-amt" />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function HomeSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="กำลังโหลด">
+      <div className="home-head"><span className="skel skel-line short" /><span className="skel skel-balance" /></div>
+      <div className="skel skel-block" />
+      <div className="tiles skel-tiles"><span className="skel skel-tile" /><span className="skel skel-tile" /></div>
+      <TxSkeleton rows={4} />
+    </div>
+  );
+}
+
+function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload, updatedAt, goBudget, onOpen, onDelete, pickSlips, pendingSlips = 0 }) {
   const [q, setQ] = useState('');
   const all = monthOf(model, ym, wallet);
   const needle = q.trim().toLowerCase();
@@ -527,7 +559,9 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
         {q && <button onClick={() => setQ('')} aria-label="ล้าง"><X size={18} /></button>}
       </div>
 
-      {!groups.length && (
+      {pendingSlips > 0 && <TxSkeleton rows={Math.min(pendingSlips, 5)} label={`กำลังอ่านสลิป · เหลือ ${pendingSlips} ใบ`} />}
+
+      {!groups.length && !pendingSlips && (
         <div className="empty">
           <div className="empty-icon" aria-hidden="true">{needle ? <Search size={40} /> : <Receipt size={40} />}</div>
           <p>{needle ? `ไม่พบ “${q}”` : `ยังไม่มีรายการใน${ymLabel(ym)}`}</p>

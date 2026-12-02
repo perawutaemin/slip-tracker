@@ -638,3 +638,22 @@ html, body { overflow-x: hidden; }
 .legend .inc i, .tt-value.inc i { background: var(--inc); }
 .legend .exp i, .tt-value.exp i { background: var(--exp); }
 .stats { gap: 18px; }
+
+/* skeleton loading */
+.skel {
+  display: block; border-radius: 8px;
+  background: linear-gradient(90deg, var(--track) 25%, color-mix(in srgb, var(--track) 45%, var(--page)) 40%, var(--track) 55%);
+  background-size: 300% 100%; animation: shimmer 1.3s ease-in-out infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.skel-row { cursor: default; }
+.skel-circle { width: 40px; height: 40px; border-radius: 50%; flex: none; }
+.skel-line { height: 12px; width: 60%; margin: 3px 0; }
+.skel-line.short { width: 34%; height: 10px; }
+.skel-amt { width: 56px; height: 14px; flex: none; }
+.skel-head { gap: 10px; }
+.skel-balance { width: 58%; height: 40px; margin: 10px 0 6px; border-radius: 10px; }
+.skel-block { height: 76px; border-radius: 22px; margin: 12px 0 18px; }
+.skel-tiles { margin-top: 0; }
+.skel-tile { height: 124px; border-radius: 22px; }
