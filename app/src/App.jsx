@@ -3,7 +3,7 @@ import { fetchAll, loadConfig, mutate, saveConfig } from './api.js';
 import { exportBackup, importData, listLocal, slipText } from './local.js';
 import { takeSharedFiles } from './share.js';
 import { CatIcon, CategoryBars, CategoryTiles, DailyChart, Money } from './charts.jsx';
-import { WalletLogo } from './logos.jsx';
+import { BANKS, bankOf, setWalletBanks, WalletLogo } from './logos.jsx';
 import { summarize, uploadSlips } from './upload.js';
 import {
   ArrowDown, ArrowLeft, ArrowRight, Camera, ChartColumn, Check, ChevronLeft, ChevronRight, CircleCheck, Download, Eye, EyeOff, Globe, OctagonX,
@@ -74,6 +74,7 @@ function applyLocal(data, action, p) {
     d.transactions = d.transactions.map((t) => (t.category === p.name ? { ...t, category: 'อื่นๆ' } : t));
   }
   else if (action === 'setAlias') { d.aliases = { ...(d.aliases || {}) }; if (p.alias) d.aliases[p.account] = p.alias; else delete d.aliases[p.account]; }
+  else if (action === 'setWalletBank') { d.walletBanks = { ...(d.walletBanks || {}), [p.name]: p.bank }; }
   else if (action === 'setWallet') { if (p.opening === null) delete d.wallets[p.name]; else d.wallets[p.name] = Number(p.opening); }
   return d;
 }
@@ -325,6 +326,7 @@ const label = (acct) => ALIASES[acct] || acct;
 
 function buildModel(data) {
   ALIASES = data?.aliases || {};
+  setWalletBanks(data?.walletBanks);
   const tx = data?.transactions || [];
   const openings = data?.wallets || {};
   const names = new Set(Object.keys(openings));
@@ -1062,11 +1064,14 @@ function WalletSheet({ init, onClose, onSave }) {
   const [name, setName] = useState(init.name);
   const [alias, setAlias] = useState(init.isNew ? '' : label(init.name) === init.name ? '' : label(init.name));
   const [balance, setBalance] = useState(init.isNew ? '' : String(init.balance));
+  const initBank = init.isNew ? '' : bankOf(init.name)?.code || '';
+  const [bank, setBank] = useState(initBank);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const submit = async (e) => {
     e.preventDefault();
     const b = Number(balance);
+    if (init.isNew && !bank) return setErr('เลือกธนาคาร / กระเป๋าเงิน');
     if (!name.trim()) return setErr('ใส่ชื่อบัญชี');
     if (balance === '' || !isFinite(b)) return setErr('ใส่ยอดเงินปัจจุบัน');
     setBusy(true);
@@ -1074,12 +1079,22 @@ function WalletSheet({ init, onClose, onSave }) {
     try {
       const acct = name.trim();
       if (!init.isNew && alias.trim() !== (ALIASES[acct] || '')) await onSave('setAlias', { account: acct, alias: alias.trim() });
+      if (bank && bank !== initBank) await onSave('setWalletBank', { name: acct, bank });
       await onSave('setWallet', { name: acct, opening: b - (init.net || 0) });
     } catch (ex) { setErr(ex.message); setBusy(false); }
   };
   return (
     <Sheet onClose={onClose} title={init.isNew ? 'เพิ่มบัญชี' : `แก้ไข ${label(init.name)}`} busy={busy} onSubmit={submit}>
-      {init.isNew && <label>ชื่อบัญชี<input value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น ออมทรัพย์ กสิกร" /></label>}
+      <label>ธนาคาร / กระเป๋าเงิน
+        <span className="bank-select">
+          <WalletLogo key={bank || 'none'} name={bank ? BANKS.find((b) => b.code === bank).name : ''} size={28} />
+          <select value={bank} onChange={(e) => setBank(e.target.value)}>
+            <option value="" disabled>เลือก…</option>
+            {BANKS.map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}
+          </select>
+        </span>
+      </label>
+      {init.isNew && <label>ชื่อบัญชี<input value={name} onChange={(e) => setName(e.target.value)} placeholder="ตั้งชื่อเองได้ เช่น เงินเดือน, เก็บเงิน" /></label>}
       {!init.isNew && (
         <label>ชื่อที่แสดง
           <input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder={init.name} />

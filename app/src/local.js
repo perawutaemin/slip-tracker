@@ -23,7 +23,7 @@ const PROTECTED = ['อื่นๆ', 'โอนระหว่างบัญ�
 const TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
 
 function emptyDb() {
-  return { version: 3, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [], learned: [] };
+  return { version: 3, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [], learned: [], walletBanks: {} };
 }
 
 export function loadDb() {
@@ -36,6 +36,7 @@ export function loadDb() {
 
 function upgrade(db) {
   if (!Array.isArray(db.learned)) db.learned = [];
+  if (!db.walletBanks) db.walletBanks = {};
   if (db.version >= 3) return db;
   if (db.version < 2) fillPayees(db);
   // v3: เลิกใช้หมวด "เดินทาง/เดลิเวอรี" → รวมเข้า "เดินทาง"
@@ -87,7 +88,8 @@ export function listLocal() {
     budgets: db.budgets,
     wallets: db.wallets,
     owners: db.owners,
-    aliases: db.aliases
+    aliases: db.aliases,
+    walletBanks: db.walletBanks
   };
 }
 
@@ -239,6 +241,9 @@ export function mutateLocal(action, p) {
     const v = action === 'setBudget' ? p.amount : p.opening;
     if (v === null || v === '' || v === undefined) delete store[k];
     else store[k] = Number(v);
+  } else if (action === 'setWalletBank') {
+    if (p.bank) db.walletBanks[String(p.name)] = String(p.bank);
+    else delete db.walletBanks[String(p.name)];
   } else if (action === 'setOwners') {
     db.owners = String(p.names || '').split(',').map((x) => x.trim()).filter(Boolean).join(',');
   } else if (action === 'setAlias') {
@@ -287,6 +292,7 @@ export function importData(data) {
   Object.assign(db.wallets, data.wallets || {});
   Object.assign(db.aliases, data.aliases || {});
   Object.assign(db.promptpay, data.promptpay || {});
+  Object.assign(db.walletBanks, data.walletBanks || {});
   for (const l of data.learned || []) if (l && l.from && !db.learned.some((x) => x.from === l.from)) db.learned.push(l);
   if (!db.owners && data.owners) db.owners = String(data.owners);
   const known = new Set(categories(db));

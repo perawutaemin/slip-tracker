@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <title>เงินไปไหน</title>
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0c0c11" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -13,8 +13,39 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" href="./icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <!-- หน้าโหลด: แสดงทันทีก่อนโค้ดแอปมาถึง (ไม่มีจอขาว) แล้ว main.jsx ค่อยจางออก -->
+    <style>
+      html, body { margin: 0; background: #ffffff; }
+      #splash {
+        position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 18px; background: #ffffff;
+        font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif;
+        transition: opacity .35s ease, visibility .35s;
+      }
+      #splash.out { opacity: 0; visibility: hidden; }
+      #splash img { width: 108px; height: 108px; border-radius: 26px; box-shadow: 0 14px 34px rgba(17, 17, 24, .14); animation: pop .55s cubic-bezier(.2, .9, .3, 1.25) both; }
+      #splash .name { font-size: 22px; font-weight: 700; color: #111118; letter-spacing: -.01em; animation: rise .5s .12s ease-out both; }
+      #splash .dots { display: flex; gap: 7px; }
+      #splash .dots i { width: 8px; height: 8px; border-radius: 50%; background: #7c5cff; animation: bounce 1s infinite ease-in-out; }
+      #splash .dots i:nth-child(2) { animation-delay: .15s; background: #12b76a; }
+      #splash .dots i:nth-child(3) { animation-delay: .3s; background: #ff7a00; }
+      @keyframes pop { from { transform: scale(.6); opacity: 0; } }
+      @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+      @keyframes bounce { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-7px); opacity: 1; } }
+      @media (prefers-color-scheme: dark) {
+        html, body, #splash { background: #0c0c11; }
+        #splash .name { color: #f2f2f7; }
+        #splash img { box-shadow: 0 14px 34px rgba(0, 0, 0, .5); }
+      }
+      @media (prefers-reduced-motion: reduce) { #splash * { animation: none !important; } }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="กำลังเปิดแอป">
+      <img src="./icon-192.png" alt="" />
+      <div class="name">เงินไปไหน</div>
+      <div class="dots"><i></i><i></i><i></i></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
