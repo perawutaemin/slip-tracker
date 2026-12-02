@@ -71,13 +71,18 @@ export function listLocal() {
   const db = loadDb();
   return {
     ok: true,
-    transactions: db.transactions.map(({ text, ...t }) => t),
+    transactions: db.transactions.map(({ text, hash, ...t }) => t),
     categories: categories(db),
     budgets: db.budgets,
     wallets: db.wallets,
     owners: db.owners,
     aliases: db.aliases
   };
+}
+
+/** มีรายการที่บันทึกจากรูปนี้ (hash ของไฟล์) อยู่แล้วไหม */
+export function hasImage(hash) {
+  return loadDb().transactions.some((t) => t.hash === hash);
 }
 
 /** ข้อความ OCR ของสลิป (ไว้ตรวจว่าแอปอ่านถูกไหม) */
@@ -89,7 +94,7 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const owners = (db) => String(db.owners || '').split(',').map((x) => x.trim()).filter(Boolean);
 
 /** อ่านข้อความสลิป → บันทึก (กันซ้ำด้วยเลขอ้างอิง หรือ วัน+เวลา+ยอด+บัญชี) */
-function ingest(db, text, onlyYm) {
+function ingest(db, text, onlyYm, hash) {
   if (!/\d[\d,]*\.\d{2}/.test(text)) return { status: 'ignored' };
   const r = parseSlip(text, { rules: RULES, ownerNames: owners(db), promptpay: db.promptpay });
   if (db.hidden.includes(r.category)) r.category = 'อื่นๆ';
@@ -108,7 +113,8 @@ function ingest(db, text, onlyYm) {
 
   db.transactions.push({
     date: r.date, time: r.time || '', type: r.type, amount: r.amount, counterparty: r.counterparty || '',
-    category: r.category || 'อื่นๆ', account: r.account || 'ไม่ทราบ', ref: r.ref || '', key, note: '', text
+    category: r.category || 'อื่นๆ', account: r.account || 'ไม่ทราบ', ref: r.ref || '', key, note: '', text,
+    ...(hash ? { hash } : {})
   });
   return { status: 'saved', amount: r.amount };
 }
@@ -120,7 +126,7 @@ export function mutateLocal(action, p) {
   const find = () => db.transactions.find((t) => t.key === p.key);
 
   if (action === 'ingest') {
-    res = { ok: true, ...ingest(db, String(p.text || ''), p.onlyYm) };
+    res = { ok: true, ...ingest(db, String(p.text || ''), p.onlyYm, p.hash) };
   } else if (action === 'add') {
     const amount = Number(p.amount);
     if (!(amount > 0)) throw new Error('จำนวนเงินไม่ถูกต้อง');

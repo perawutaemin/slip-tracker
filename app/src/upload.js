@@ -2,6 +2,7 @@
 // กันซ้ำฝั่งเครื่อง: จำ hash ของรูปที่ส่งสำเร็จแล้ว จะไม่ส่งรูปเดิมซ้ำ (server กันซ้ำอีกชั้น)
 import { mutate } from './api.js';
 import { ocrImage } from './ocr.js';
+import { hasImage } from './local.js';
 
 const SENT_KEY = 'slip-tracker:sent-images';
 const MAX_SIDE = 1600;
@@ -51,7 +52,8 @@ export async function uploadSlips(cfg, files, onProgress) {
   const queue = [];
   for (const f of files) {
     const hash = await sha256(await f.arrayBuffer());
-    if (sent.has(hash)) tally.skipped++;
+    // โหมดในเครื่อง: ซ้ำเฉพาะเมื่อยังมีรายการจากรูปนี้อยู่ (ลบรายการแล้วอัปรูปเดิมใหม่ได้)
+    if (cfg.local ? hasImage(hash) : sent.has(hash)) tally.skipped++;
     else queue.push({ f, hash });
   }
   const total = queue.length;
@@ -64,9 +66,8 @@ export async function uploadSlips(cfg, files, onProgress) {
       try {
         if (cfg.local) {
           const text = await ocrImage(f);
-          const res = await mutate(cfg, 'ingest', { text });
+          const res = await mutate(cfg, 'ingest', { text, hash });
           tally[res.status] !== undefined ? tally[res.status]++ : tally.failed++;
-          sent.add(hash);
         } else if (cfg.demo) {
           await new Promise((r) => setTimeout(r, 600));
           tally.unparsed++;
