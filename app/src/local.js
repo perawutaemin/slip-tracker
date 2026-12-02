@@ -196,6 +196,7 @@ function ingest(db, text, onlyYm, hash, thaiText) {
   db.transactions.push({
     date: r.date, time: r.time || '', type: r.type, amount: r.amount, counterparty: r.counterparty || '',
     category: r.category || 'อื่นๆ', account: r.account || 'ไม่ทราบ', ref: r.ref || '', key, note: '', ocrName,
+    ...(r.type === 'โอนระหว่างบัญชี' && r.toAccount && r.toAccount !== r.account ? { toAccount: r.toAccount } : {}),
     text: thaiText ? `${text}\n---- อ่านซ้ำ (ไทย) ----\n${thaiText}` : text,
     ...(hash ? { hash } : {})
   });
@@ -218,7 +219,8 @@ export function mutateLocal(action, p) {
     db.transactions.push({
       date: p.date, time: String(p.time || ''), type: TYPES.includes(p.type) ? p.type : 'รายจ่าย', amount,
       counterparty: String(p.counterparty || ''), category: String(p.category || 'อื่นๆ'),
-      account: String(p.account || 'เงินสด'), ref: '', key, note: String(p.note || '')
+      account: String(p.account || 'เงินสด'), ref: '', key, note: String(p.note || ''),
+      ...(p.type === 'โอนระหว่างบัญชี' && p.toAccount ? { toAccount: String(p.toAccount) } : {})
     });
     res = { ok: true, key };
   } else if (action === 'update') {
@@ -231,7 +233,8 @@ export function mutateLocal(action, p) {
       learn(db, t.ocrName, newName, catChanged ? String(p.category) : undefined);
       res = { ok: true, learned: true };
     }
-    for (const k of ['type', 'counterparty', 'category', 'account', 'note', 'date', 'time']) if (p[k] !== undefined) t[k] = String(p[k]);
+    for (const k of ['type', 'counterparty', 'category', 'account', 'note', 'date', 'time', 'toAccount']) if (p[k] !== undefined) t[k] = String(p[k]);
+    if (t.type !== 'โอนระหว่างบัญชี' || !t.toAccount) delete t.toAccount;
     if (p.amount !== undefined) t.amount = Number(p.amount);
   } else if (action === 'delete') {
     db.transactions = db.transactions.filter((t) => t.key !== p.key);

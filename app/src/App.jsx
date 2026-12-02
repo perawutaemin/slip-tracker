@@ -18,6 +18,7 @@ const PROTECTED_CATS = ['อื่นๆ', 'โอนระหว่างบั
 const TH_DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 const sum = (a) => a.reduce((s, t) => s + t.amount, 0);
 const signed = (t) => (t.type === 'รายรับ' ? t.amount : -t.amount);
+const isTransfer = (t) => t.type === 'โอนระหว่างบัญชี';
 
 // ลิงก์เชื่อมต่อแบบแตะครั้งเดียว: …/slip-tracker/#url=<webapp>&token=<token>
 // (ค่าใน # ไม่ถูกส่งไปที่ server ใดๆ)
@@ -330,9 +331,10 @@ function buildModel(data) {
   const tx = data?.transactions || [];
   const openings = data?.wallets || {};
   const names = new Set(Object.keys(openings));
-  tx.forEach((t) => t.account && names.add(t.account));
+  tx.forEach((t) => { if (t.account) names.add(t.account); if (t.toAccount) names.add(t.toAccount); });
   const wallets = [...names].map((name) => {
-    const net = tx.filter((t) => t.account === name).reduce((s, t) => s + signed(t), 0);
+    // โอนระหว่างบัญชี: หักจากบัญชีต้นทาง (signed) และเพิ่มเข้าบัญชีปลายทาง
+    const net = tx.reduce((s, t) => s + (t.account === name ? signed(t) : 0) + (isTransfer(t) && t.toAccount === name ? t.amount : 0), 0);
     const opening = openings[name] || 0;
     return { name, opening, net, balance: opening + net };
   }).sort((a, b) => b.balance - a.balance);
@@ -354,7 +356,7 @@ function byCategory(arr) {
 }
 
 function monthOf(model, ym, wallet) {
-  return model.tx.filter((t) => ymOf(t.date) === ym && (!wallet || t.account === wallet));
+  return model.tx.filter((t) => ymOf(t.date) === ym && (!wallet || t.account === wallet || t.toAccount === wallet));
 }
 
 // ================= แท็บ: รายการ =================
@@ -593,14 +595,14 @@ function TransactionsTab({ model, ym, setYm, wallet, setWallet, loading, reload,
                   <button className="tx" onClick={() => onOpen(t)}>
                     <CatIcon name={t.type === 'โอนระหว่างบัญชี' ? 'โอนระหว่างบัญชี' : t.category} />
                     <span className="tx-main">
-                      <span className="tx-name">{t.counterparty || t.note || t.category || 'อื่นๆ'}</span>
+                      <span className="tx-name">{isTransfer(t) && t.toAccount ? `โอนไป ${label(t.toAccount)}` : t.counterparty || t.note || t.category || 'อื่นๆ'}</span>
                       <span className="tx-sub">
                         {!wallet && <WalletLogo name={t.account} size={14} />}
                         {[t.counterparty ? (t.note ? `${t.category}: ${t.note}` : t.category) : (t.note ? t.category : null), wallet ? null : label(t.account), t.time].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     <span className={'tx-amt ' + (t.type === 'รายรับ' ? 'pos' : t.type === 'รายจ่าย' ? 'neg' : 'muted')}>
-                      {t.type === 'รายรับ' ? '+' : '−'}{baht(t.amount)}
+                      {t.type === 'รายรับ' ? '+' : t.type === 'รายจ่าย' ? '−' : ''}{baht(t.amount)}
                     </span>
                   </button>
                 </SwipeRow>
@@ -899,8 +901,13 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
     e.preventDefault();
     const amount = Number(f.amount);
     if (!(amount > 0)) return setErr('กรอกจำนวนเงิน');
-    if (isNew) run('add', { ...f, amount });
-    else run('update', { key: tx.key, type: f.type, amount, counterparty: f.counterparty, category: f.category, account: f.account, date: f.date, note: f.note || '' });
+    const transfer = f.type === 'โอนระหว่างบัญชี';
+    if (transfer && !f.toAccount) return setErr('เลือกบัญชีที่โอนไป');
+    if (transfer && f.toAccount === f.account) return setErr('บัญชีต้นทางกับปลายทางต้องไม่ใช่บัญชีเดียวกัน');
+    const toAccount = transfer ? f.toAccount : '';
+    const category = transfer ? 'โอนระหว่างบัญชี' : f.category;
+    if (isNew) run('add', { ...f, amount, toAccount, category });
+    else run('update', { key: tx.key, type: f.type, amount, counterparty: f.counterparty, category, account: f.account, toAccount, date: f.date, note: f.note || '' });
   };
 
   const incomeCats = ['เงินเดือน', 'รายรับอื่นๆ'];
@@ -913,6 +920,8 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
   if (!cats.includes(f.category)) cats[cats.length - 1] = f.category;
   const wallets = model.walletNames.includes(f.account) ? model.walletNames : [f.account, ...model.walletNames];
   if (!wallets.includes('เงินสด')) wallets.push('เงินสด');
+  const isXfer = f.type === 'โอนระหว่างบัญชี';
+  const toOptions = wallets.filter((w) => w !== f.account);
 
   return (
     <Sheet onClose={onClose} title={isNew ? 'เพิ่มรายการ' : 'แก้ไขรายการ'} busy={busy} onSubmit={submit}>
@@ -926,6 +935,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
         <input value={f.amount} onChange={set('amount')} inputMode="decimal" placeholder="0" />
       </label>
 
+      {!isXfer && (<>
       <div className="field-label row-between">
         <span>หมวดหมู่</span>
         <button type="button" className="link small" onClick={() => { setManage((v) => !v); setConfirmCat(null); }}>
@@ -990,8 +1000,9 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
         <input value={f.counterparty} onChange={set('counterparty')} placeholder="เช่น ร้านข้าวมันไก่" />
         {!isNew && tx.ref && <span className="muted tiny">แก้ชื่อหรือหมวดแล้ว แอปจะจำไว้ใช้กับสลิปของคนนี้ครั้งต่อไป</span>}
       </label>
+      </>)}
 
-      <div className="field-label">จ่ายจากบัญชี</div>
+      <div className="field-label">{isXfer ? 'โอนจากบัญชี' : f.type === 'รายรับ' ? 'เข้าบัญชี' : 'จ่ายจากบัญชี'}</div>
       <div className="chips">
         {wallets.map((w) => (
           <button type="button" key={w} className={'chip wallet' + (f.account === w ? ' on' : '')} onClick={() => setF({ ...f, account: w })}>
@@ -999,6 +1010,19 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
           </button>
         ))}
       </div>
+
+      {isXfer && (
+        <label>โอนไปบัญชี
+          <span className="bank-select">
+            <WalletLogo key={f.toAccount || 'none'} name={f.toAccount || ''} size={28} />
+            <select value={f.toAccount || ''} onChange={set('toAccount')}>
+              <option value="" disabled>เลือกบัญชีปลายทาง…</option>
+              {toOptions.map((w) => <option key={w} value={w}>{label(w)}</option>)}
+            </select>
+          </span>
+          {toOptions.length === 0 && <span className="muted tiny">ยังไม่มีบัญชีอื่น — เพิ่มบัญชีได้ที่แท็บบัญชี</span>}
+        </label>
+      )}
 
       <label>วันที่<input type="date" value={f.date} onChange={set('date')} /></label>
 

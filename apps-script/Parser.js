@@ -340,6 +340,7 @@ function parseSlip(text, opts) {
     type: type,
     counterparty: counterparty,
     category: isSelf ? 'โอนระหว่างบัญชี' : categorize_(counterparty, joined, opts.rules),
+    toAccount: isSelf ? receiverAccount_(joined, opts.promptpay) : '',
     // ตัดชื่อผู้รับออกก่อนเดาบัญชี (เช่น กรุงไทย → ผู้รับ "ทรูมันนี่" ต้องเป็นบัญชีกรุงไทย ไม่ใช่ TrueMoney)
     account: withLast4_(detectSource_(counterparty ? joined.split(counterparty).join(' ') : joined, opts.source), sourceLast4_(joined))
   });
@@ -355,6 +356,7 @@ function parseSlip(text, opts) {
       counterparty: x.counterparty,
       category: x.category,
       account: x.account,
+      toAccount: x.toAccount || '',
       ref: ref
     };
   }
