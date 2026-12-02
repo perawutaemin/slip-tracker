@@ -31,19 +31,20 @@ function niceMax(v) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
 }
 
-/** รายจ่ายรายวันในเดือน — กราฟเส้น single series, hover/tap แสดง tooltip
+/** รายรับ/รายจ่ายรายวันในเดือน — กราฟเส้น (รายรับเขียว รายจ่ายแดง), hover/tap แสดง tooltip
+ *  series: [{ key:'inc'|'exp', label, values[] }]
  *  todayDay: ถ้าเป็นเดือนปัจจุบัน วันหลังจากวันนี้จะไม่ถูกวาด (ไม่ใช่ 0) */
-export function DailyChart({ ym, values, todayDay }) {
+export function DailyChart({ ym, series, todayDay }) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(null);
   const gid = 'g' + useId().replace(/:/g, '');
   const H = 190;
   const padL = 34, padR = 8, padT = 10, padB = 20;
-  const n = values.length;
+  const n = series[0].values.length;
   const shown = todayDay ? Math.min(todayDay, n) : n;
   const plotW = width - padL - padR;
   const plotH = H - padT - padB;
-  const max = niceMax(Math.max(...values.slice(0, shown), 0));
+  const max = niceMax(Math.max(0, ...series.flatMap((s) => s.values.slice(0, shown))));
   const slot = plotW / n;
   const ticks = [0, max / 2, max];
   const [, m] = ym.split('-').map(Number);
@@ -51,9 +52,12 @@ export function DailyChart({ ym, values, todayDay }) {
   const yOf = (v) => padT + plotH - (v / max) * plotH;
   const base = padT + plotH;
 
-  const pts = values.slice(0, shown).map((v, i) => [xOf(i), yOf(v)]);
-  const linePath = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
-  const areaPath = pts.length ? `${linePath}L${pts[pts.length - 1][0].toFixed(1)},${base}L${pts[0][0].toFixed(1)},${base}Z` : '';
+  const paths = series.map((s) => {
+    const pts = s.values.slice(0, shown).map((v, i) => [xOf(i), yOf(v)]);
+    const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+    const area = pts.length ? `${line}L${pts[pts.length - 1][0].toFixed(1)},${base}L${pts[0][0].toFixed(1)},${base}Z` : '';
+    return { ...s, pts, line, area };
+  });
 
   const pick = (clientX) => {
     const rect = ref.current.getBoundingClientRect();
@@ -63,15 +67,28 @@ export function DailyChart({ ym, values, todayDay }) {
 
   return (
     <div className="chart" ref={ref}>
+      {series.length > 1 && (
+        <div className="legend">
+          {series.map((s) => <span key={s.key} className={s.key}><i />{s.label}</span>)}
+        </div>
+      )}
       <svg
         width={width}
         height={H}
         role="img"
-        aria-label="รายจ่ายรายวัน"
+        aria-label={series.map((s) => s.label).join(' และ ') + 'รายวัน'}
         onPointerMove={(e) => pick(e.clientX)}
         onPointerDown={(e) => pick(e.clientX)}
         onPointerLeave={() => setHover(null)}
       >
+        <defs>
+          {paths.map((p) => (
+            <linearGradient key={p.key} id={gid + p.key} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" style={{ stopColor: `var(--${p.key})`, stopOpacity: 0.22 }} />
+              <stop offset="100%" style={{ stopColor: `var(--${p.key})`, stopOpacity: 0 }} />
+            </linearGradient>
+          ))}
+        </defs>
         {ticks.map((t) => {
           const y = yOf(t);
           return (
@@ -81,20 +98,14 @@ export function DailyChart({ ym, values, todayDay }) {
             </g>
           );
         })}
-        <defs>
-          <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--series)" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="var(--series)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
         {hover !== null && <rect x={xOf(hover) - slot / 2} y={padT} width={slot} height={plotH} className="band" />}
-        {areaPath && <path d={areaPath} fill={`url(#${gid})`} />}
-        {linePath && <path d={linePath} className="line" />}
-        {pts.length === 1 && <circle cx={pts[0][0]} cy={pts[0][1]} r={3} className="dot" />}
+        {paths.map((p) => p.area && <path key={'a' + p.key} d={p.area} fill={`url(#${gid + p.key})`} />)}
+        {paths.map((p) => p.line && <path key={'l' + p.key} d={p.line} className={'line ' + p.key} />)}
+        {paths.map((p) => p.pts.length === 1 && <circle key={'o' + p.key} cx={p.pts[0][0]} cy={p.pts[0][1]} r={3} className={'dot ' + p.key} />)}
         {hover !== null && (
           <>
             <line x1={xOf(hover)} x2={xOf(hover)} y1={padT} y2={base} className="guide" />
-            <circle cx={xOf(hover)} cy={yOf(values[hover])} r={4.5} className="dot" />
+            {paths.map((p) => <circle key={'h' + p.key} cx={xOf(hover)} cy={yOf(p.values[hover])} r={4.5} className={'dot ' + p.key} />)}
           </>
         )}
         {[1, 8, 15, 22, n].map((d) => (
@@ -106,9 +117,11 @@ export function DailyChart({ ym, values, todayDay }) {
       {hover !== null && (
         <div
           className="tooltip"
-          style={{ left: Math.min(Math.max(xOf(hover), 60), width - 60) }}
+          style={{ left: Math.min(Math.max(xOf(hover), 70), width - 70) }}
         >
-          <div className="tt-value">{baht(values[hover])}</div>
+          {series.map((s) => (
+            <div key={s.key} className={'tt-value ' + s.key}>{series.length > 1 && <i />}{baht(s.values[hover])}</div>
+          ))}
           <div className="tt-label">{hover + 1} {TH_MONTHS_SHORT[m - 1]}</div>
         </div>
       )}

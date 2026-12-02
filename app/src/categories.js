@@ -1,13 +1,12 @@
 // ไอคอน (Lucide — ชุดเดียวกับที่ gluestack-ui ใช้) + สีประจำหมวด (สีตามหมวด ไม่ใช่ตามอันดับ)
 import {
-  ArrowLeftRight, Banknote, Bike, BookOpen, Clapperboard, Coins, Fuel, HeartPulse, House,
+  ArrowLeftRight, Banknote, BookOpen, Clapperboard, Coins, Fuel, HeartPulse, House,
   Lightbulb, Package, ShoppingBag, TrainFront, Utensils, Wifi
 } from 'lucide-react';
 
 const META = {
   'อาหาร/ของใช้': [Utensils, '#ff7a00'],
   'อาหาร': [Utensils, '#ff7a00'],
-  'เดินทาง/เดลิเวอรี': [Bike, '#1e9bf0'],
   'เดินทาง': [TrainFront, '#1e9bf0'],
   'น้ำมัน': [Fuel, '#8b5cf6'],
   'ช้อปปิ้ง': [ShoppingBag, '#ec4899'],

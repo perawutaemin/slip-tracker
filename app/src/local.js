@@ -11,19 +11,19 @@ const { parseSlip } = new Function(`${parserSrc}\nreturn { parseSlip };`)();
 const RULES = [
   ['7-eleven', 'อาหาร/ของใช้'], ['เซเว่น', 'อาหาร/ของใช้'], ['lotus', 'อาหาร/ของใช้'], ['โลตัส', 'อาหาร/ของใช้'],
   ['big c', 'อาหาร/ของใช้'], ['บิ๊กซี', 'อาหาร/ของใช้'], ['makro', 'อาหาร/ของใช้'], ['แม็คโคร', 'อาหาร/ของใช้'],
-  ['grab', 'เดินทาง/เดลิเวอรี'], ['lineman', 'เดินทาง/เดลิเวอรี'], ['bolt', 'เดินทาง'], ['bts', 'เดินทาง'], ['mrt', 'เดินทาง'],
+  ['grab', 'เดินทาง'], ['lineman', 'อาหาร/ของใช้'], ['bolt', 'เดินทาง'], ['bts', 'เดินทาง'], ['mrt', 'เดินทาง'],
   ['ptt', 'น้ำมัน'], ['ปตท', 'น้ำมัน'], ['bangchak', 'น้ำมัน'], ['บางจาก', 'น้ำมัน'], ['shell', 'น้ำมัน'],
   ['shopee', 'ช้อปปิ้ง'], ['lazada', 'ช้อปปิ้ง'],
   ['การไฟฟ้า', 'ค่าน้ำค่าไฟ'], ['การประปา', 'ค่าน้ำค่าไฟ'], ['ais', 'โทรศัพท์/เน็ต'], ['true move', 'โทรศัพท์/เน็ต'], ['dtac', 'โทรศัพท์/เน็ต'],
   ['netflix', 'บันเทิง'], ['spotify', 'บันเทิง'], ['youtube', 'บันเทิง']
 ];
-const BASE_CATS = ['อาหาร/ของใช้', 'เดินทาง/เดลิเวอรี', 'เดินทาง', 'น้ำมัน', 'ช้อปปิ้ง', 'ค่าน้ำค่าไฟ', 'โทรศัพท์/เน็ต', 'บันเทิง', 'สุขภาพ', 'ที่พัก'];
+const BASE_CATS = ['อาหาร/ของใช้', 'เดินทาง', 'น้ำมัน', 'ช้อปปิ้ง', 'ค่าน้ำค่าไฟ', 'โทรศัพท์/เน็ต', 'บันเทิง', 'สุขภาพ', 'ที่พัก'];
 const FIXED_CATS = ['อื่นๆ', 'โอนระหว่างบัญชี', 'เงินเดือน', 'รายรับอื่นๆ'];
 const PROTECTED = ['อื่นๆ', 'โอนระหว่างบัญชี', 'รายรับอื่นๆ'];
 const TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
 
 function emptyDb() {
-  return { version: 2, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [], learned: [] };
+  return { version: 3, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [], learned: [] };
 }
 
 export function loadDb() {
@@ -34,10 +34,23 @@ export function loadDb() {
   return emptyDb();
 }
 
-// v2: ตัวอ่านหาชื่อผู้รับได้แม้สลิปไม่มีคำว่า "ไปยัง" → เติมชื่อให้สลิปเก่าที่ยังว่างจากข้อความที่เก็บไว้
 function upgrade(db) {
   if (!Array.isArray(db.learned)) db.learned = [];
-  if (db.version >= 2) return db;
+  if (db.version >= 3) return db;
+  if (db.version < 2) fillPayees(db);
+  // v3: เลิกใช้หมวด "เดินทาง/เดลิเวอรี" → รวมเข้า "เดินทาง"
+  const OLD = 'เดินทาง/เดลิเวอรี', NEW = 'เดินทาง';
+  db.transactions.forEach((t) => { if (t.category === OLD) t.category = NEW; });
+  db.learned.forEach((l) => { if (l.category === OLD) l.category = NEW; });
+  if (db.budgets[OLD] !== undefined) { db.budgets[NEW] = (db.budgets[NEW] || 0) + db.budgets[OLD]; delete db.budgets[OLD]; }
+  db.custom = db.custom.filter((c) => c !== OLD);
+  db.version = 3;
+  try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch { /* ignore */ }
+  return db;
+}
+
+// v2: ตัวอ่านหาชื่อผู้รับได้แม้สลิปไม่มีคำว่า "ไปยัง" → เติมชื่อให้สลิปเก่าที่ยังว่าง
+function fillPayees(db) {
   for (const t of db.transactions) {
     if (t.counterparty || !t.text) continue;
     const r = parseSlip(t.text, { rules: RULES, ownerNames: owners(db), promptpay: db.promptpay });
@@ -45,9 +58,6 @@ function upgrade(db) {
     t.counterparty = r.counterparty;
     if (t.category === 'อื่นๆ' && r.category) t.category = r.category;
   }
-  db.version = 2;
-  try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch { /* ignore */ }
-  return db;
 }
 
 function saveDb(db) {
@@ -269,7 +279,8 @@ export function importData(data) {
     const key = t.key || 'import|' + uid();
     if (keys.has(key)) continue;
     keys.add(key);
-    db.transactions.push({ ...t, amount: Number(t.amount), key });
+    const category = t.category === 'เดินทาง/เดลิเวอรี' ? 'เดินทาง' : t.category;
+    db.transactions.push({ ...t, category, amount: Number(t.amount), key });
     added++;
   }
   Object.assign(db.budgets, data.budgets || {});

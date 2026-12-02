@@ -624,3 +624,17 @@ html, body { overflow-x: hidden; }
 .catcard { background: var(--page); border-color: transparent; }
 .ocr-text { margin: 4px 0 10px; }
 .ocr-text pre { white-space: pre-wrap; user-select: text; -webkit-user-select: text; font-size: 12px; background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 6px 0 0; max-height: 240px; overflow: auto; }
+
+/* กราฟรายวัน: รายรับเขียว รายจ่ายแดง */
+:root { --inc: var(--pos); --exp: var(--neg); }
+.chart .line.inc { stroke: var(--inc); }
+.chart .line.exp { stroke: var(--exp); }
+.chart .dot.inc { fill: var(--inc); }
+.chart .dot.exp { fill: var(--exp); }
+.chart .guide { stroke: var(--axis); }
+.chart .band { fill: color-mix(in srgb, var(--ink) 5%, transparent); }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--ink-2); margin: -4px 0 8px; }
+.legend i, .tt-value i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.legend .inc i, .tt-value.inc i { background: var(--inc); }
+.legend .exp i, .tt-value.exp i { background: var(--exp); }
+.stats { gap: 18px; }

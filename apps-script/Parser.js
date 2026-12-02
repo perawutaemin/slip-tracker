@@ -283,7 +283,8 @@ function isOwner_(counterparty, ownerNames) {
 var BUILTIN_CATEGORIES = [
   [/ข้าว|แกง|ก๋วยเตี๋ยว|อาหาร|ส้มตำ|หมูกระทะ|ชาบู|กาแฟ|coffee|cafe|คาเฟ่|ชานม|เบเกอรี่|ร้านน้ำ/i, 'อาหาร/ของใช้'],
   [/lawson|cj\b|cj\s*\d|cj more|family\s*mart|tops|7-?11|7-eleven|mini\s*big\s*c|ซุปเปอร์|มาร์ท|mart/i, 'อาหาร/ของใช้'],
-  [/grab|bolt|lineman|line man|robinhood|foodpanda|วิน|แท็กซี่|taxi/i, 'เดินทาง/เดลิเวอรี'],
+  [/lineman|line man|robinhood|foodpanda/i, 'อาหาร/ของใช้'],
+  [/grab|bolt|วิน|แท็กซี่|taxi/i, 'เดินทาง'],
   [/ptt|ปตท|bangchak|บางจาก|shell|caltex|esso|pt\s*station/i, 'น้ำมัน']
 ];
 

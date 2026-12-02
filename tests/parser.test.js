@@ -11,7 +11,7 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Parser.js'), 'utf8'), ctx);
 const parseSlip = (t, o) => JSON.parse(JSON.stringify(ctx.parseSlip(t, o)));
 
-const RULES = [['7-eleven', 'อาหาร/ของใช้'], ['grab', 'เดินทาง/เดลิเวอรี']];
+const RULES = [['7-eleven', 'อาหาร/ของใช้'], ['grab', 'เดินทาง']];
 
 test('กรุงไทย: โอนเงิน พ.ศ. 2 หลัก', () => {
   const r = parseSlip(`โอนเงินสำเร็จ
@@ -51,7 +51,7 @@ Reference No. BBL20261201ABC`, { source: 'bbl', rules: RULES });
   assert.equal(r.time, '09:05:33');
   assert.equal(r.amount, 89);
   assert.equal(r.account, 'กรุงเทพ');
-  assert.equal(r.category, 'เดินทาง/เดลิเวอรี');
+  assert.equal(r.category, 'เดินทาง');
   assert.equal(r.ref, 'BBL20261201ABC');
 });
 
