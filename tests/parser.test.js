@@ -344,3 +344,22 @@ XXX XXX 2244
   assert.equal(r.account, 'กรุงไทย 0406');
   assert.equal(r.counterparty, 'มานะ ข* * *');
 });
+
+test('ไม่มีคำว่า "ไปยัง": ใช้ชื่อที่สองเป็นผู้รับ (ข้อความจาก OCR ในแอป)', () => {
+  const r = parseSlip(`โอนเงินสำเร็จ
+1 ธ.ค. 2569 - 12:45
+น.ส. ใจดี มาก
+กรุงไทย
+XXX-X-XX391-5
+น.ส. สิริพร คนซื่อ
+ไทยพาณิชย์
+XXX-X-XX567-8
+จำนวนเงิน 85.00 บาท
+ค่าธรรมเนียม 0.00 บาท
+รหัสอ้างอิง 2026120112455521`, { rules: RULES });
+  assert.equal(r.ok, true);
+  assert.equal(r.amount, 85);
+  assert.equal(r.counterparty, 'น.ส. สิริพร คนซื่อ');
+  assert.equal(r.account, 'กรุงไทย 3915');
+  assert.equal(r.type, 'รายจ่าย');
+});

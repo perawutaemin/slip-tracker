@@ -622,3 +622,5 @@ html, body { overflow-x: hidden; }
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
 }
 .catcard { background: var(--page); border-color: transparent; }
+.ocr-text { margin: 4px 0 10px; }
+.ocr-text pre { white-space: pre-wrap; user-select: text; -webkit-user-select: text; font-size: 12px; background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 6px 0 0; max-height: 240px; overflow: auto; }

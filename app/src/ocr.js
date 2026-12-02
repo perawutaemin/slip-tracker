@@ -27,7 +27,6 @@ async function prepare(file) {
 export async function ocrImage(file) {
   const worker = await getWorker();
   const { data } = await worker.recognize(await prepare(file));
-  return data.text
-    .replace(/ํา/g, 'ำ') // นิคหิต+า → สระอำ (Tesseract แยกเป็น 2 ตัว เช่น "จํานวน")
-    .replace(/(?<=[฀-๿]) (?=[฀-๿])/g, ''); // ช่องว่างแทรกระหว่างอักษรไทย
+  // นิคหิต+า → สระอำ (Tesseract แยกเป็น 2 ตัว เช่น "จํานวน"); ช่องว่างระหว่างคำเก็บไว้ (ชื่อ-นามสกุล)
+  return data.text.replace(/\u0E4D\u0E32/g, '\u0E33');
 }

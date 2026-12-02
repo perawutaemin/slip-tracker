@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll, loadConfig, mutate, saveConfig } from './api.js';
-import { exportBackup, importData, listLocal } from './local.js';
+import { exportBackup, importData, listLocal, slipText } from './local.js';
 import { takeSharedFiles } from './share.js';
 import { CatIcon, CategoryBars, CategoryTiles, DailyChart, Money } from './charts.jsx';
 import { WalletLogo } from './logos.jsx';
@@ -944,6 +944,12 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
       <label>วันที่<input type="date" value={f.date} onChange={set('date')} /></label>
 
       {!isNew && tx.ref && <p className="muted small">เลขอ้างอิง {tx.ref}</p>}
+      {!isNew && slipText(tx.key) && (
+        <details className="ocr-text">
+          <summary className="muted small">ข้อความที่อ่านได้จากสลิป</summary>
+          <pre>{slipText(tx.key)}</pre>
+        </details>
+      )}
       {err && <p className="error">{err}</p>}
       {!isNew && (confirmDel
         ? <button type="button" className="btn danger" disabled={busy} onClick={() => run('delete', { key: tx.key })}>ยืนยันลบรายการนี้</button>

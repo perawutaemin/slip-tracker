@@ -23,15 +23,30 @@ const PROTECTED = ['อื่นๆ', 'โอนระหว่างบัญ�
 const TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
 
 function emptyDb() {
-  return { version: 1, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [] };
+  return { version: 2, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [] };
 }
 
 export function loadDb() {
   try {
     const d = JSON.parse(localStorage.getItem(DB_KEY));
-    if (d && Array.isArray(d.transactions)) return { ...emptyDb(), ...d };
+    if (d && Array.isArray(d.transactions)) return upgrade({ ...emptyDb(), ...d });
   } catch { /* ignore */ }
   return emptyDb();
+}
+
+// v2: ตัวอ่านหาชื่อผู้รับได้แม้สลิปไม่มีคำว่า "ไปยัง" → เติมชื่อให้สลิปเก่าที่ยังว่างจากข้อความที่เก็บไว้
+function upgrade(db) {
+  if (db.version >= 2) return db;
+  for (const t of db.transactions) {
+    if (t.counterparty || !t.text) continue;
+    const r = parseSlip(t.text, { rules: RULES, ownerNames: owners(db), promptpay: db.promptpay });
+    if (!r.counterparty) continue;
+    t.counterparty = r.counterparty;
+    if (t.category === 'อื่นๆ' && r.category) t.category = r.category;
+  }
+  db.version = 2;
+  try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch { /* ignore */ }
+  return db;
 }
 
 function saveDb(db) {
@@ -63,6 +78,11 @@ export function listLocal() {
     owners: db.owners,
     aliases: db.aliases
   };
+}
+
+/** ข้อความ OCR ของสลิป (ไว้ตรวจว่าแอปอ่านถูกไหม) */
+export function slipText(key) {
+  return loadDb().transactions.find((t) => t.key === key)?.text || '';
 }
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));

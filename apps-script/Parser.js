@@ -174,6 +174,9 @@ function looksLikeAccount_(s) {
   return /^[xX\d\-\s*•]+$/.test(s) || /^(?:ธ\.|ธนาคาร|bank)/i.test(s);
 }
 
+// บรรทัดที่เป็นชื่อคน/ร้าน (ขึ้นต้นด้วยคำนำหน้า) — ใช้เมื่อสลิปไม่มีคำว่า "ไปยัง" หรือ OCR อ่านคำนั้นไม่ออก
+var NAME_LINE_RE = /^(นาย|นางสาว|นาง|น\.\s?ส\.?|ด\.\s?ช\.|ด\.\s?ญ\.|บจก|บมจ|บริษัท|หจก|ร้าน|mr\.?|mrs\.?|ms\.?|miss)\s*\S/i;
+
 function parseCounterparty_(lines) {
   for (var i = 0; i < lines.length; i++) {
     var m = lines[i].match(COUNTERPARTY_KW_RE);
@@ -183,7 +186,9 @@ function parseCounterparty_(lines) {
       if (lines[j] && !looksLikeAccount_(lines[j])) return lines[j].trim();
     }
   }
-  return '';
+  // ไม่มีคำนำทาง: ชื่อแรกในสลิปคือผู้โอน ชื่อที่สองคือผู้รับ
+  var names = lines.filter(function (l) { return NAME_LINE_RE.test(l); });
+  return names.length >= 2 ? names[1].trim() : '';
 }
 
 // ชื่อผู้โอน (บรรทัดหลัง "จาก")
