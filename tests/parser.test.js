@@ -363,3 +363,37 @@ XXX-X-XX567-8
   assert.equal(r.account, 'กรุงไทย 3915');
   assert.equal(r.type, 'รายจ่าย');
 });
+
+// ข้อความจาก Tesseract (OCR ในแอป) ของสลิปกรุงไทยจริง — เปลี่ยนชื่อ/เลขแล้ว
+test('OCR ในแอป: ขยะจากไอคอนหน้า "ไปยัง" และหน้าชื่อผู้โอน', () => {
+  const r = parseSlip(`๕ โอนเงินสำเรือ เขทล
+รหัสอฮ้างอิง Alef1e91d8d494c5c ว
+SY นายสมชาย ttt
+กรุงไทย
+XXX-X-XX123-4
+-| ไปยัง
+น.ส. ASWS คนดี
+พร้อมเพย์
+XXX XXX 1111
+จำนวนเงิน 40.00 บาท
+ค่าธรรมเนียม 0.00 บาท
+วันที่ทำรายการ 02 ธ.ค. 2569 - 09:21`, { rules: RULES });
+  assert.equal(r.ok, true);
+  assert.equal(r.amount, 40);
+  assert.equal(r.date, '2026-12-02');
+  assert.equal(r.time, '09:21');
+  assert.equal(r.counterparty, 'น.ส. ASWS คนดี');
+  assert.equal(r.account, 'กรุงไทย 1234');
+  assert.equal(r.type, 'รายจ่าย');
+});
+
+test('OCR ไทยล้วน: ขยะภาษาไทยหน้า "ไปยัง"', () => {
+  const r = parseSlip(`- ” นายสมชาย เ***
+กรุงไทย
+เ= ไปยัง
+น.ส. ศีรีพร คนดี
+พร้อมเพย์
+จำนวนเงิน 40.00 บาท
+วันที่ทำรายการ 02 ธ.ค. 2569 - 09:21`, { rules: RULES });
+  assert.equal(r.counterparty, 'น.ส. ศีรีพร คนดี');
+});

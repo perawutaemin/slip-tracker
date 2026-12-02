@@ -3,11 +3,12 @@
 import { createWorker } from 'tesseract.js';
 
 const MAX_SIDE = 2000;
-let workerP = null;
+const workers = {};
 
-function getWorker() {
-  if (!workerP) workerP = createWorker(['tha', 'eng']).catch((e) => { workerP = null; throw e; });
-  return workerP;
+function getWorker(langs) {
+  const k = langs.join('+');
+  if (!workers[k]) workers[k] = createWorker(langs).catch((e) => { delete workers[k]; throw e; });
+  return workers[k];
 }
 
 async function prepare(file) {
@@ -24,8 +25,12 @@ async function prepare(file) {
   return canvas;
 }
 
-export async function ocrImage(file) {
-  const worker = await getWorker();
+/**
+ * langs ['tha','eng'] (ค่าเริ่มต้น) อ่านเลขบัญชี/เลขอ้างอิงได้ดี แต่บางทีเดาชื่อไทยตัวหนาเป็นอักษรอังกฤษ
+ * ['tha'] อ่านชื่อไทยได้ดีกว่า — ใช้อ่านซ้ำเฉพาะเมื่อชื่อผู้รับดูไม่ถูก
+ */
+export async function ocrImage(file, langs = ['tha', 'eng']) {
+  const worker = await getWorker(langs);
   const { data } = await worker.recognize(await prepare(file));
   // นิคหิต+า → สระอำ (Tesseract แยกเป็น 2 ตัว เช่น "จํานวน"); ช่องว่างระหว่างคำเก็บไว้ (ชื่อ-นามสกุล)
   return data.text.replace(/\u0E4D\u0E32/g, '\u0E33');

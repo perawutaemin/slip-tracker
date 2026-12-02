@@ -80,6 +80,13 @@ export function listLocal() {
   };
 }
 
+/** ชื่อผู้รับว่าง หรือเป็นคำนำหน้าไทยตามด้วยอักษรอังกฤษ (OCR เดาผิด) → ควรอ่านซ้ำด้วยภาษาไทยอย่างเดียว */
+export function needsThaiPass(text) {
+  if (!/\d[\d,]*\.\d{2}/.test(text)) return false;
+  const cp = parseSlip(text, { rules: RULES }).counterparty;
+  return !cp || /^(นาย|นางสาว|นาง|น\.\s?ส)/.test(cp) && /[A-Za-z]{2,}/.test(cp);
+}
+
 /** มีรายการที่บันทึกจากรูปนี้ (hash ของไฟล์) อยู่แล้วไหม */
 export function hasImage(hash) {
   return loadDb().transactions.some((t) => t.hash === hash);
@@ -94,9 +101,17 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString
 const owners = (db) => String(db.owners || '').split(',').map((x) => x.trim()).filter(Boolean);
 
 /** อ่านข้อความสลิป → บันทึก (กันซ้ำด้วยเลขอ้างอิง หรือ วัน+เวลา+ยอด+บัญชี) */
-function ingest(db, text, onlyYm, hash) {
+function ingest(db, text, onlyYm, hash, thaiText) {
   if (!/\d[\d,]*\.\d{2}/.test(text)) return { status: 'ignored' };
   const r = parseSlip(text, { rules: RULES, ownerNames: owners(db), promptpay: db.promptpay });
+  if (thaiText) {
+    // ชื่อผู้รับจากการอ่านภาษาไทยล้วน (ส่วนอื่นใช้ผลไทย+อังกฤษ ซึ่งอ่านตัวเลขแม่นกว่า)
+    const t = parseSlip(thaiText, { rules: RULES, ownerNames: owners(db), promptpay: db.promptpay });
+    if (t.counterparty && !/[A-Za-z]{2,}/.test(t.counterparty)) {
+      r.counterparty = t.counterparty;
+      if (r.category === 'อื่นๆ' && t.category) r.category = t.category;
+    }
+  }
   if (db.hidden.includes(r.category)) r.category = 'อื่นๆ';
   if (!r.ok) {
     const slipish = /\d[\d,]*\.\d{2}\s*(บาท|THB)|฿\s*\d/.test(text) &&
@@ -113,7 +128,8 @@ function ingest(db, text, onlyYm, hash) {
 
   db.transactions.push({
     date: r.date, time: r.time || '', type: r.type, amount: r.amount, counterparty: r.counterparty || '',
-    category: r.category || 'อื่นๆ', account: r.account || 'ไม่ทราบ', ref: r.ref || '', key, note: '', text,
+    category: r.category || 'อื่นๆ', account: r.account || 'ไม่ทราบ', ref: r.ref || '', key, note: '',
+    text: thaiText ? `${text}\n---- อ่านซ้ำ (ไทย) ----\n${thaiText}` : text,
     ...(hash ? { hash } : {})
   });
   return { status: 'saved', amount: r.amount };
@@ -126,7 +142,7 @@ export function mutateLocal(action, p) {
   const find = () => db.transactions.find((t) => t.key === p.key);
 
   if (action === 'ingest') {
-    res = { ok: true, ...ingest(db, String(p.text || ''), p.onlyYm, p.hash) };
+    res = { ok: true, ...ingest(db, String(p.text || ''), p.onlyYm, p.hash, p.thaiText) };
   } else if (action === 'add') {
     const amount = Number(p.amount);
     if (!(amount > 0)) throw new Error('จำนวนเงินไม่ถูกต้อง');

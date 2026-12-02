@@ -186,9 +186,28 @@ function parseCounterparty_(lines) {
       if (lines[j] && !looksLikeAccount_(lines[j])) return lines[j].trim();
     }
   }
+  // OCR มักมีขยะจากไอคอนนำหน้า เช่น "-| ไปยัง" → ถ้าบรรทัดจบด้วยคำนำทาง ใช้บรรทัดถัดไป
+  var cp = afterLabel_(lines, /(?:^|\s)(?:ไปยัง|ไปที่|ผู้รับ(?:เงิน)?|to)\s*[:：]?$/i);
+  if (cp) return cp;
   // ไม่มีคำนำทาง: ชื่อแรกในสลิปคือผู้โอน ชื่อที่สองคือผู้รับ
-  var names = lines.filter(function (l) { return NAME_LINE_RE.test(l); });
+  var names = lines.map(stripJunk_).filter(function (l) { return NAME_LINE_RE.test(l); });
   return names.length >= 2 ? names[1].trim() : '';
+}
+
+function afterLabel_(lines, re) {
+  for (var i = 0; i < lines.length; i++) {
+    if (!re.test(lines[i])) continue;
+    for (var j = i + 1; j < Math.min(i + 3, lines.length); j++) {
+      if (lines[j] && !looksLikeAccount_(lines[j])) return stripJunk_(lines[j]).trim();
+    }
+  }
+  return '';
+}
+
+// ตัดขยะสั้นๆ หน้าชื่อ (เช่น "SY นาย...", "- ” นาย...") ให้เหลือตั้งแต่คำนำหน้าชื่อ
+function stripJunk_(line) {
+  var m = String(line).match(/^.{0,6}?\s((?:นาย|นางสาว|นาง|น\.\s?ส\.?|บจก|บมจ|บริษัท|หจก|ร้าน)\s*\S.*)$/);
+  return m && !NAME_LINE_RE.test(line) ? m[1] : line;
 }
 
 // ชื่อผู้โอน (บรรทัดหลัง "จาก")
@@ -201,7 +220,7 @@ function parseSender_(lines) {
       if (lines[j] && !looksLikeAccount_(lines[j])) return lines[j].trim();
     }
   }
-  return '';
+  return afterLabel_(lines, /(?:^|\s)(?:จาก|from)\s*[:：]?$/i);
 }
 
 // บัญชีผู้รับ (ช่วง "ไปยัง" ... "จำนวนเงิน") — ใช้ตอนเป็นรายรับเข้าบัญชีเรา

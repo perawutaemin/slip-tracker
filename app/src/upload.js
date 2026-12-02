@@ -2,7 +2,7 @@
 // กันซ้ำฝั่งเครื่อง: จำ hash ของรูปที่ส่งสำเร็จแล้ว จะไม่ส่งรูปเดิมซ้ำ (server กันซ้ำอีกชั้น)
 import { mutate } from './api.js';
 import { ocrImage } from './ocr.js';
-import { hasImage } from './local.js';
+import { hasImage, needsThaiPass } from './local.js';
 
 const SENT_KEY = 'slip-tracker:sent-images';
 const MAX_SIDE = 1600;
@@ -66,7 +66,8 @@ export async function uploadSlips(cfg, files, onProgress) {
       try {
         if (cfg.local) {
           const text = await ocrImage(f);
-          const res = await mutate(cfg, 'ingest', { text, hash });
+          const thaiText = needsThaiPass(text) ? await ocrImage(f, ['tha']) : '';
+          const res = await mutate(cfg, 'ingest', { text, hash, thaiText });
           tally[res.status] !== undefined ? tally[res.status]++ : tally.failed++;
         } else if (cfg.demo) {
           await new Promise((r) => setTimeout(r, 600));
