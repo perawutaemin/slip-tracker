@@ -233,7 +233,8 @@ function Main({ cfg, legacy, forgetLegacy }) {
     try {
       await mutate(cfg, action, payload);
       pending.current--;
-      if (action === 'add' && pending.current === 0) reload(); // เอา key จริงจาก Sheet
+      // add: เอา key จริง · local: การแก้ชื่ออาจไปแก้รายการอื่นที่ชื่อเดียวกันด้วย
+      if ((action === 'add' || cfg.local) && pending.current === 0) reload();
     } catch (ex) {
       pending.current--;
       setData(before);
@@ -930,6 +931,7 @@ function TxSheet({ tx, model, defaultWallet, onClose, onSave, onQuiet }) {
 
       <label>จ่ายให้ใคร / ร้านไหน
         <input value={f.counterparty} onChange={set('counterparty')} placeholder="เช่น ร้านข้าวมันไก่" />
+        {!isNew && tx.ref && <span className="muted tiny">แก้ชื่อหรือหมวดแล้ว แอปจะจำไว้ใช้กับสลิปของคนนี้ครั้งต่อไป</span>}
       </label>
 
       <div className="field-label">จ่ายจากบัญชี</div>

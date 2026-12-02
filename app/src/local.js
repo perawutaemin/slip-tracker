@@ -23,7 +23,7 @@ const PROTECTED = ['อื่นๆ', 'โอนระหว่างบัญ�
 const TYPES = ['รายจ่าย', 'รายรับ', 'โอนระหว่างบัญชี'];
 
 function emptyDb() {
-  return { version: 2, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [] };
+  return { version: 2, transactions: [], budgets: {}, wallets: {}, owners: '', aliases: {}, promptpay: {}, custom: [], hidden: [], learned: [] };
 }
 
 export function loadDb() {
@@ -36,6 +36,7 @@ export function loadDb() {
 
 // v2: ตัวอ่านหาชื่อผู้รับได้แม้สลิปไม่มีคำว่า "ไปยัง" → เติมชื่อให้สลิปเก่าที่ยังว่างจากข้อความที่เก็บไว้
 function upgrade(db) {
+  if (!Array.isArray(db.learned)) db.learned = [];
   if (db.version >= 2) return db;
   for (const t of db.transactions) {
     if (t.counterparty || !t.text) continue;
@@ -71,7 +72,7 @@ export function listLocal() {
   const db = loadDb();
   return {
     ok: true,
-    transactions: db.transactions.map(({ text, hash, ...t }) => t),
+    transactions: db.transactions.map(({ text, hash, ocrName, ...t }) => t),
     categories: categories(db),
     budgets: db.budgets,
     wallets: db.wallets,
@@ -100,6 +101,54 @@ export function slipText(key) {
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const owners = (db) => String(db.owners || '').split(',').map((x) => x.trim()).filter(Boolean);
 
+// ---------- จำชื่อที่ผู้ใช้แก้ ----------
+// OCR อ่านชื่อไทยเพี้ยนไม่เหมือนกันทุกครั้ง (สระ/วรรณยุกต์) จึงเทียบแบบเหลือแต่พยัญชนะ แล้วดูความคล้าย
+function nameKey(s) {
+  return String(s || '').toLowerCase()
+    .replace(/^(นาย|นางสาว|นาง|น\.\s?ส\.?|ด\.\s?ช\.|ด\.\s?ญ\.|mr\.?|mrs\.?|ms\.?|miss)\s*/, '')
+    .replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\s.*"'”“]/g, ''); // ตัดสระบน/ล่าง วรรณยุกต์ ช่องว่าง
+}
+
+function similarity(a, b) {
+  if (!a || !b) return 0;
+  const m = a.length, n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+
+/** ชื่อที่เคยแก้ไว้ซึ่งตรงกับชื่อจาก OCR นี้ (คล้ายกัน ≥ 75%) */
+function recall(db, ocrName) {
+  const k = nameKey(ocrName);
+  if (k.length < 3) return null;
+  let best = null, score = 0.75;
+  for (const l of db.learned) {
+    for (const cand of [l.from, nameKey(l.to)]) {
+      const sc = similarity(k, cand);
+      if (sc >= score) { best = l; score = sc; }
+    }
+  }
+  return best;
+}
+
+function learn(db, ocrName, to, category) {
+  const from = nameKey(ocrName);
+  if (from.length < 3 || !to) return;
+  const hit = db.learned.find((l) => l.from === from);
+  if (hit) Object.assign(hit, { to, ...(category ? { category } : {}) });
+  else db.learned.push({ from, to, ...(category ? { category } : {}) });
+  // รายการอื่นที่ OCR อ่านชื่อนี้ได้แบบเดียวกันและยังไม่ได้แก้เอง → แก้ตามด้วย
+  for (const t of db.transactions) {
+    if (!t.ocrName || t.counterparty !== t.ocrName || similarity(nameKey(t.ocrName), from) < 0.75) continue;
+    t.counterparty = to;
+    if (category && t.category === 'อื่นๆ') t.category = category;
+  }
+}
+
 /** อ่านข้อความสลิป → บันทึก (กันซ้ำด้วยเลขอ้างอิง หรือ วัน+เวลา+ยอด+บัญชี) */
 function ingest(db, text, onlyYm, hash, thaiText) {
   if (!/\d[\d,]*\.\d{2}/.test(text)) return { status: 'ignored' };
@@ -111,6 +160,12 @@ function ingest(db, text, onlyYm, hash, thaiText) {
       r.counterparty = t.counterparty;
       if (r.category === 'อื่นๆ' && t.category) r.category = t.category;
     }
+  }
+  const ocrName = r.counterparty || '';
+  const known = ocrName && recall(db, ocrName);
+  if (known) {
+    r.counterparty = known.to;
+    if (known.category) r.category = known.category;
   }
   if (db.hidden.includes(r.category)) r.category = 'อื่นๆ';
   if (!r.ok) {
@@ -128,7 +183,7 @@ function ingest(db, text, onlyYm, hash, thaiText) {
 
   db.transactions.push({
     date: r.date, time: r.time || '', type: r.type, amount: r.amount, counterparty: r.counterparty || '',
-    category: r.category || 'อื่นๆ', account: r.account || 'ไม่ทราบ', ref: r.ref || '', key, note: '',
+    category: r.category || 'อื่นๆ', account: r.account || 'ไม่ทราบ', ref: r.ref || '', key, note: '', ocrName,
     text: thaiText ? `${text}\n---- อ่านซ้ำ (ไทย) ----\n${thaiText}` : text,
     ...(hash ? { hash } : {})
   });
@@ -157,6 +212,13 @@ export function mutateLocal(action, p) {
   } else if (action === 'update') {
     const t = find();
     if (!t) throw new Error('ไม่พบรายการ');
+    // แก้ชื่อ/หมวดของรายการจากสลิป → จำไว้ใช้กับสลิปครั้งต่อไป
+    const newName = p.counterparty !== undefined ? String(p.counterparty).trim() : t.counterparty;
+    const catChanged = p.category !== undefined && p.category !== t.category;
+    if (t.ocrName && newName && (newName !== t.counterparty || catChanged)) {
+      learn(db, t.ocrName, newName, catChanged ? String(p.category) : undefined);
+      res = { ok: true, learned: true };
+    }
     for (const k of ['type', 'counterparty', 'category', 'account', 'note', 'date', 'time']) if (p[k] !== undefined) t[k] = String(p[k]);
     if (p.amount !== undefined) t.amount = Number(p.amount);
   } else if (action === 'delete') {
@@ -214,6 +276,7 @@ export function importData(data) {
   Object.assign(db.wallets, data.wallets || {});
   Object.assign(db.aliases, data.aliases || {});
   Object.assign(db.promptpay, data.promptpay || {});
+  for (const l of data.learned || []) if (l && l.from && !db.learned.some((x) => x.from === l.from)) db.learned.push(l);
   if (!db.owners && data.owners) db.owners = String(data.owners);
   const known = new Set(categories(db));
   for (const c of data.custom || data.categories || []) if (!known.has(c) && !FIXED_CATS.includes(c)) db.custom.push(c);
